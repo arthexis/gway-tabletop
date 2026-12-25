@@ -46,7 +46,7 @@ As host, right-click the table and choose **Poker: 52 cards** or **Poker: 54
 cards**. Wait for confirmation. The two reserve jokers are locked separately.
 Use **Poker: begin hand** before dealing manually. Collect the active cards in
 one pile before **Poker: end hand**. The explicit hand flag persists across
-saves. Automatic tracking of manual play belongs to P4.
+saves. P4 reconciles manual changes while the bridge is enabled.
 
 Each card carries its logical ID in GM Notes. Use one managed set per save.
 Keep reserve cards on the table and do not mix in other cards or move cards
@@ -95,21 +95,20 @@ py -3 bridge.py collect --revision $s.revision
 
 Replace White with your seat. Use **Poker: begin hand** before dealing and
 **Poker: end hand** after collecting to lock joker setup during play.
-Every write requires `--revision` from a fresh read. Refresh handles after
-splitting or grouping cards. Choose clear coordinates on the table.
+Every write requires `--revision` from a fresh read. Refresh loose card handles after every revision. Choose clear coordinates on the table.
 
 | Action | Additional arguments | Effect |
 | --- | --- | --- |
 | list | | Table deck GUIDs and counts |
 | snapshot | | Active count, reserves, table decks, loose cards, hand counts and hand lock |
-| inspect | --deck GUID | Count and orientation. Host must explicitly enable **Poker: toggle deck order** for ordered IDs |
-| hand | --player White | Only the enabling host's hand |
+| inspect | --deck GUID | Count and orientation only |
+| hand | --player White | Host seat by default. Other seats require referee or developer view |
 | shuffle | --deck GUID | Verify changed order |
 | cut | --deck GUID --count 10 | Split into two piles, at least two cards each |
 | draw | --deck GUID --x -6 --z 1 | Draw one top card to the table |
 | deal | --deck GUID --count 2 --player White | Deal to one valid hand zone |
-| move | --card GUID --x -9 --z 2 | Move one loose table card |
-| flip | --card GUID | Turn over one loose table card |
+| move | --card HANDLE --x -9 --z 2 | Move one loose table card |
+| flip | --card HANDLE | Turn over one loose table card |
 | collect | | Combine active piles, loose cards and hands, leaving both locked reserves alone. Keep at least one active object on the table |
 
 The bridge serializes writes. Reusing the same mutation ID and arguments
@@ -137,19 +136,18 @@ operator. A local caller can otherwise invoke every declared tool.
 
 | GWay scope | Federated names (prefix each with `tabletop__`) |
 | --- | --- |
-| gway:read | status, deck_list, snapshot, deck_inspect |
-| gway:execute for private reads | hand_inspect, deck_order |
+| gway:read | status, deck_list, snapshot, deck_inspect, events |
+| gway:execute for private reads | hand_inspect, deck_order, diagnostics |
 | gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect |
 
 The read projection drops order even if local order inspection is enabled.
 A snapshot includes visible loose card faces, table handles, counts and
-revision. Hand values are restricted to the enabling host by Lua. Order also
-requires the explicit local order toggle. Use a trusted solo test save.
+revision. Lua enforces the locally selected view for private reads. Use a trusted solo test save.
 Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 13 local
+From the checkout, run the following in PowerShell. It lists all 15 local
 names without contacting a game or registering anything.
 
 ```powershell
@@ -206,3 +204,58 @@ Run `PYTHONPATH=.:/path/to/gway-remote python tests/gway_contract.py` as a
 non-root user on Linux. CI pins the GWay Remote checkout in test.yml.
 The contract test uses real discovery, routing and stdio with simulated game
 responses. Live Windows SSH, OAuth admission and TTS acceptance are separate.
+
+## P4 events, reconciliation and privacy
+
+Install the matching Global.lua, bridge.py and provider together. Each enable
+starts a fresh session in **player** view. Only the host can select **Poker:
+view player**, **Poker: view referee** or **Poker: view developer** from the
+table menu. This is a shared local controller, with one active seat and one
+view for all trusted execute callers. Use a dedicated test save and restrict
+access to local stdio and the TTS editor. The view cannot be selected by MCP.
+
+| View | Hand access | Ordered deck IDs | Diagnostics |
+| --- | --- | --- | --- |
+| Player | Enabling host only | No | No |
+| Referee | Any seat | Yes | No |
+| Developer | Any seat | Yes | Active count, receipt count and sequence |
+
+Use `py -3 bridge.py order --deck GUID` or `tabletop__deck_order` for explicit
+order inspection. Ordinary deck inspection stays public in all views.
+`py -3 bridge.py diagnostics` maps to `tabletop__diagnostics`. Both tools
+require execute scope through GWay. Developer view never accepts code.
+Only the manual hand lock persists. Load or rewind that reloads Global resets
+access, previous receipts, temporary handles and history. Enable again and
+read a fresh snapshot. Use **Poker: resync** after manual corrections.
+
+### Reading changes
+
+Use `py -3 bridge.py events` or `tabletop__events` to fetch the last 32
+reconciled changes. Records contain only a sequence number and a category.
+No disk journal or idle polling is required. Lua coalesces drop, randomize,
+container, zone and object lifecycle callbacks. It retries briefly while
+objects settle. Every fresh request scans again, including for manual flips
+or moves without callbacks. The feed describes observed changes and can
+combine several physical actions. It cannot reconstruct intermediate moves
+between scans.
+
+1. Start from a snapshot and remember its revision (session prefix and sequence).
+2. Read events. Discard entries already seen in this session. On prefix change
+   or a gap before the oldest retained entry, discard cached state.
+3. Refresh the snapshot before acting. Loose card keys are temporary handles
+   scoped to that revision. Never substitute a physical card GUID. Deck GUIDs
+   remain usable while the deck object exists.
+
+Snapshots expose public face-up loose cards on an ordinary poker table.
+Face-down or non-scripting-zone loose cards are masked. Hand zones return
+counts only. Custom invisibility scripts and nonstandard hidden zones need
+separate acceptance before use. The feed never returns faces, handles, player
+names, command arguments or request IDs.
+
+### Live test
+
+Try both deck sizes on a disposable table. Drop a card, flip it, move it to
+a hand and regroup. Verify fresh handles, stale revision rejection and
+conservation of 54 physical cards. Check that player view rejects another
+seat and order inspection. Switch views, then save and rewind. Confirm the
+bridge is disabled and that enabling restores player view with a fresh epoch.

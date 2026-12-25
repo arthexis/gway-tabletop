@@ -12,12 +12,14 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "events": ("events", "Last 32 reconciled changes. Refresh snapshot after gaps or epoch changes."),
+    "diagnostics": ("diagnostics", "Developer view only. Return counts without private identifiers."),
     "status": ("ping", "Check TTS Global ping without changing the table."),
     "deck_list": ("list", "List managed table decks and their counts."),
     "snapshot": ("snapshot", "Read the revision, counts, table handles and public faces."),
     "deck_inspect": ("inspect", "Read deck size and orientation without its order."),
-    "deck_order": ("inspect", "Read private deck order only after separate host opt-in."),
-    "hand_inspect": ("hand", "Read the enabling host's own hand only."),
+    "deck_order": ("order", "Read private deck order in referee or developer view."),
+    "hand_inspect": ("hand", "Read a hand allowed by the locally selected view."),
     "deck_shuffle": ("shuffle", "Shuffle one deck and verify its order changed."),
     "deck_cut": ("cut", "Split a deck leaving at least two cards per pile."),
     "deck_draw": ("draw", "Draw one card to clear table coordinates x,z."),
@@ -26,7 +28,7 @@ TOOLS = {
     "card_flip": ("flip", "Turn over a loose table card."),
     "deck_collect": ("collect", "Collect all active cards including hands. Leave reserve jokers."),
 }
-PUBLIC = {"status", "deck_list", "snapshot", "deck_inspect"}
+PUBLIC = {"events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
     "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
@@ -38,7 +40,7 @@ FIELDS = {
                    "description": "Unique mutation ID. Preserve it and all arguments on retry."},
     **{k: {"type": "number", "minimum": -40, "maximum": 40} for k in ("x", "z")},
 }
-ERRORS = frozenset("""disabled invalid_arguments request_conflict busy stale_revision
+ERRORS = frozenset("""order_disabled disabled invalid_arguments request_conflict busy stale_revision
 invalid_identity missing_card moving overlapping_hands invalid_index foreign_cards
 locked_object check_reserve forbidden unknown_deck unknown_target invalid_count
 unknown_hand place_one_card_on_table check_table timeout_check_table""".split())
@@ -94,6 +96,23 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name == "events":
+        rows = data["entries"]
+        require(type(rows) is list and 1 <= len(rows) <= 32 and type(data["truncated"]) is bool)
+        clean = []
+        for row in rows:
+            require(type(row) is dict and type(row["seq"]) is int and row["seq"] >= 1
+                    and (not clean or row["seq"] == clean[-1]["seq"] + 1)
+                    and row["kind"] in ("sync", "operation", "reconcile", "drop",
+                                        "randomize", "group", "split", "zone", "setup"))
+            clean.append(dict(seq=row["seq"], kind=row["kind"]))
+        require(data["truncated"] == (clean[0]["seq"] > 1))
+        return dict(entries=clean, truncated=data["truncated"])
+    if name == "diagnostics":
+        require(type(data["sequence"]) is int and data["sequence"] >= 1
+                and type(data["retained"]) is int and 0 <= data["retained"] <= 128
+                and count(data["active"]) in (52, 54))
+        return {k: data[k] for k in ("active", "sequence", "retained")}
     if name in ("deck_list", "snapshot"):
         result = {"decks": mapping(data["decks"], "deck", count)}
         if name == "snapshot":
@@ -146,7 +165,10 @@ async def invoke(name, args):
         if name == "deck_order" and "order" not in data:
             return dict(receipt, error="order_disabled")
         require(bridge.valid("revision", reply["revision"]))
-        return dict(receipt, revision=reply["revision"], result=sanitize(name, data))
+        result = sanitize(name, data)
+        if name == "events":
+            require(result["entries"][-1]["seq"] == int(reply["revision"].split("-")[1]))
+        return dict(receipt, revision=reply["revision"], result=result)
     except ConnectionRefusedError:
         return {"connected": False} if name == "status" else dict(receipt, error="offline")
     except (OSError, ValueError, KeyError, TypeError):

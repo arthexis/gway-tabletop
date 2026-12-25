@@ -12,7 +12,7 @@ PROTOCOL = "gway-tabletop/1"
 LIMIT = 8192
 
 
-READS = {"list": "", "inspect": "deck", "snapshot": "", "hand": "player"}
+READS = {"events": "", "diagnostics": "", "order": "deck", "list": "", "inspect": "deck", "snapshot": "", "hand": "player"}
 WRITES = {"shuffle": "deck", "cut": "deck count", "draw": "deck x z",
           "deal": "deck player count", "move": "card x z", "flip": "card",
           "collect": ""}

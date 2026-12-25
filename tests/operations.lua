@@ -9,6 +9,7 @@ local function exercise(size)
         o.getGUID=function() return guid end
         o.is_face_down=true
         o.resting=true
+        o.getZones=function() return {} end
         o.getLock=o.getLock or function() return false end
         o.pos={x=0,y=1,z=0}
         o.getPosition=function() return o.pos end
@@ -95,9 +96,35 @@ local function exercise(size)
     assert(send(packet("list")).decks[guid]==size)
     local info=send(packet("inspect",{deck=guid}))
     assert(info.count==size and not info.order)
-    menu["Poker: toggle deck order"]("White")
-    assert(#send(packet("inspect",{deck=guid})).order==size)
-    menu["Poker: toggle deck order"]("White")
+    send(packet("order",{deck=guid}),"order_disabled")
+    menu["Poker: view referee"]("Blue")
+    send(packet("order",{deck=guid}),"order_disabled")
+    menu["Poker: view referee"]("White")
+    assert(#send(packet("order",{deck=guid})).order==size)
+    assert(not send(packet("inspect",{deck=guid})).order)
+    send(packet("diagnostics"),"forbidden")
+    menu["Poker: view developer"]("White")
+    assert(send(packet("diagnostics")).active==size)
+    menu["Poker: view player"]("White")
+    local original=rev
+    d.shuffle()
+    onObjectRandomize(d,"White")
+    f.drain()
+    local page=send(packet("events"))
+    assert(#page.entries==2 and page.entries[2].kind=="randomize" and rev~=original)
+    for i=1,35 do
+        d.pos.x=i
+        onObjectDrop("White",d)
+        f.drain()
+    end
+    page=send(packet("events"))
+    assert(page.truncated and #page.entries==32)
+    for _,e in ipairs(page.entries) do
+        for k in pairs(e) do assert(k=="seq" or k=="kind") end
+    end
+    menu["Poker: resync"]("White")
+    f.drain()
+    assert(send(packet("events")).entries[32].kind=="sync")
     send(packet("hand",{player="Blue"}),"forbidden")
     send(packet("shuffle",{deck=guid,revision=rev,code="x"}),"invalid_arguments")
     d.shuffle()
@@ -120,11 +147,23 @@ local function exercise(size)
     assert(send(packet("hand",{player="White"})).count==2)
     send(packet("deal",{deck=guid,count=1,player="Blue",revision=rev}))
     assert(snapshot().hands.Blue==1)
+    send(packet("hand",{player="Blue"}),"forbidden")
+    menu["Poker: view referee"]("White")
+    assert(send(packet("hand",{player="Blue"})).count==1)
+    menu["Poker: view player"]("White")
     send(packet("draw",{deck=guid,x=-6,z=1,revision=rev}))
     local card,face=next(snapshot().cards)
     assert(face=="hidden")
     send(packet("flip",{card=card,revision=rev}))
-    assert(snapshot().cards[card]~="hidden")
+    local nextCard,up=next(snapshot().cards)
+    assert(nextCard~=card and up~="hidden")
+    send(packet("flip",{card=card,revision=rev}),"unknown_target")
+    local loose=scene[#scene]
+    loose.getZones=function() return {{type="Fog"}} end
+    card,face=next(snapshot().cards)
+    assert(face=="hidden" and card~=loose.getGUID())
+    loose.getZones=function() return {} end
+    card=next(snapshot().cards)
     send(packet("move",{card=card,x=-8,z=2,revision=rev}))
     send(packet("cut",{deck=guid,count=1,revision=rev}),"invalid_count")
     snapshot()
@@ -143,7 +182,17 @@ local function exercise(size)
     f.drain()
     assert(table.remove(replies).error=="timeout_check_table")
     send(stall,"timeout_check_table")
+    local before=rev
+    onObjectDrop("White",d)
     onLoad(onSave())
+    f.drain()
+    send(packet("snapshot"),"disabled")
+    menu["Poker: toggle local bridge"]("White")
+    assert(#send(packet("events")).entries==1)
+    send(packet("shuffle",{deck=guid,revision=before}),"stale_revision")
+    Player.White.host=false
+    onPlayerChangeColor()
+    Player.White.host=true
     send(packet("snapshot"),"disabled")
 end
 exercise(52)

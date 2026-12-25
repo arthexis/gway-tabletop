@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 13)
+        self.assertEqual(len(catalog["tools"]), 15)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)
@@ -78,6 +78,32 @@ class Provider(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["result"]["active"], 52)
             data["hands"]["White"] = ["AS"]
             self.assertEqual((await mcp.invoke("snapshot", {}))["error"], "provider_unavailable")
+
+    async def test_event_projection_and_error_privacy(self):
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            row = dict(seq=2, kind="drop", guid="123abc", secret="JOKER_RED")
+            page = dict(entries=[dict(seq=1, kind="sync"), row], truncated=False,
+                        player="White", cards=["AS"])
+            call.return_value = dict(revision=REV, result=page)
+            public = await mcp.invoke("events", {})
+            self.assertEqual(public["result"], dict(truncated=False, entries=[
+                dict(seq=1, kind="sync"), dict(seq=2, kind="drop")]))
+            for bad in ({"kind": "AS"}, {"seq": True}, {"seq": 3}):
+                page["entries"][1] = row | bad
+                self.assertEqual((await mcp.invoke("events", {}))["error"], "provider_unavailable")
+            call.return_value = dict(error="JOKER_RED 123abc")
+            result = await mcp.invoke("events", {})
+            self.assertEqual(result["error"], "invalid_reply")
+            self.assertNotIn("JOKER_RED", str(result))
+            call.return_value = dict(revision=REV, result=dict(
+                sequence=2, retained=3, active=52, history=["AS"]))
+            self.assertEqual((await mcp.invoke("diagnostics", {}))["result"],
+                             dict(sequence=2, retained=3, active=52))
+            call.reset_mock()
+            for name in ("events", "snapshot", "hand_inspect", "diagnostics"):
+                self.assertEqual((await mcp.invoke(name, {"view": "developer"}))["error"],
+                                 "invalid_arguments")
+            call.assert_not_called()
 
     async def test_real_loopback(self):
         async def fake(reader, writer):
