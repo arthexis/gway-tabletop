@@ -23,12 +23,47 @@ The request ID correlates replies and provides no authentication.
 Keep both ports local. Never forward the editor API to the network.
 See the [external editor protocol](https://api.tabletopsimulator.com/externaleditorapi/).
 
+## P1 local poker deck
+
+Use Python 3.11+ and a fresh output folder. The local generator writes
+GWayPoker.json, faces.png and back.png there. Regenerating replaces those
+three files. The transport probe still uses the standard library alone.
+
+```powershell
+py -3 -m pip install "Pillow>=10.1,<14"
+py -3 poker.py .\poker54
+py -3 poker.py .\poker52 --no-include-jokers
+```
+
+The first command after installation creates 54 cards by default. The second
+uses `include_jokers=False`, placing both jokers outside the 52-card deck.
+Copy one JSON file into the game's Mods/Saved Objects directory and keep its
+image folder in place. Local file URLs are intended for solo host testing.
+Load Global.lua as above, then spawn GWayPoker once from Saved Objects on a
+clear table with at least 12 units free to the right. Save the game.
+
+As host, right-click the table and choose **Poker: 52 cards** or **Poker: 54
+cards**. Wait for confirmation. The two reserve jokers are locked separately.
+Use **Poker: begin hand** before dealing manually. Collect the active cards in
+one pile before **Poker: end hand**. The explicit hand flag persists across
+saves. Automatic tracking of manual play belongs to P4.
+
+Each card carries its logical ID in GM Notes. Use one managed set per save.
+Keep reserve cards on the table and do not mix in other cards or move cards
+during setup. A timeout may leave a partial change. Inspect the table and
+collect all 54 cards into one deck before retrying if necessary. No missing
+card is silently regenerated. The external bridge still accepts only ping.
+
+### Live acceptance checklist
+
+1. Verify both generated variants, including red and black joker faces,
+   orientation, common backs, and reload with images present.
+2. Toggle 54 → 52 → 52 → 54 twice. Verify reserve locks, counts and no clones.
+3. Begin a hand, save and reload. Verify setup is blocked. Split the deck,
+   leave a single card, regroup and end the hand. Check setup works again.
+
 ## Automated checks
 
-Run `python -m unittest discover -s tests -v` and `lua tests/global.lua`
-from the repository root. These use a simulated TCP peer and a stub for
-sendExternalMessage. Live game acceptance is separate.
-
-P0 handles ping only. P1 will default to 54 cards including JOKER_RED and
-JOKER_BLACK. Set include_jokers=false before play to set both aside for
-a standard 52-card game. MCP federation is scheduled for P3.
+With Pillow installed, run `python -m unittest discover -s tests -v`,
+`lua tests/global.lua` and `lua tests/poker.lua` from the repository root.
+These use a simulated TCP peer and Lua test doubles for the game engine.
