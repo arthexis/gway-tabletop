@@ -155,3 +155,101 @@ assert(#a.lines==1)
 onScriptingButtonDown(2,"White")
 assert(#a.lines==0)
 print("Tomo ink passed")
+
+local function status()
+    menu["Estado del Tomo"]("White")
+    return msg
+end
+a.p.x,a.r.y=6,0
+a.is_face_down=false
+assert(status():find("Ofrenda · AD") and not status():find("KV"))
+assert(not status():find("Materiales"))
+assert(create({a,b}):find("Poder"))
+assert(status():find("Materiales 2") and not status():find("Ofrenda · AD"))
+a.p.x=9
+assert(not status():find("Materiales") and status():find("Ofrenda · AD"))
+a.p.x=6
+hand={c}
+assert(not status():find("AV %("))
+hand={}
+local queue={}
+Wait={frames=function(fn) table.insert(queue,fn) end}
+local deck={type="Deck",is_face_down=true,resting=true,ids={"2S","3S","4S"}}
+function deck.getPosition() return {x=-20,y=1,z=0} end
+function deck.getBoundsNormalized() return {size={y=0.15}} end
+function deck.getQuantity() return #deck.ids end
+function deck.getZones() return {} end
+function deck.getObjects()
+    local list={}
+    for _,id in ipairs(deck.ids) do table.insert(list,{gm_notes="gway:poker:"..id}) end
+    return list
+end
+function deck.takeObject(args)
+    assert(args.index==0)
+    local o=card(table.remove(deck.ids,1),0,true)
+    if #deck.ids==1 then
+        deck.remainder=card(table.remove(deck.ids,1),0,true)
+        deck.type="Consumed"
+        deck.getPosition=function() return {x=100,z=100} end
+    end
+    Wait.frames(function() args.callback_function(o) end)
+end
+table.insert(scene,deck)
+selected={deck}
+menu["Preparar mazo del Tomo"]("White")
+while #queue>0 do table.remove(queue,1)() end
+local function pile(i) return onSave().piles[i or 1] end
+local function at(i,index) return getObjectFromGUID(pile(i).cards[index or 1].guid) end
+local function moveAside(o) o.p.x=60 end
+local function signal(o) onPlayerPing(Player.White,o.p,o) end
+local function put(o,p)
+    selected={o}
+    menu["Insertar Ofrenda"]("White")
+    signal(p)
+end
+assert(#pile().cards==3 and at(1).id=="2S" and not at(1).menu["Extraer cartas boca arriba"])
+local count=#scene
+act(a,"Devolver amarre")
+onChat("!orden 11",Player.White)
+signal(at(1))
+assert(#pile().cards==3 and a.menu["Consultar Poder"])
+act(a,"Devolver amarre")
+onChat("!orden 21",Player.White)
+signal(at(1))
+assert(at(1)==b and at(1,2)==a and not a.menu["Consultar Poder"])
+assert(#pile().cards==5 and not pile().cards[1].up and pile().cards[2].up)
+act(b,"Revelar carta superior","Blue")
+assert(not pile().reveal)
+act(b,"Revelar carta superior")
+onLoad(onSave())
+assert(pile().reveal==b.getGUID() and b.r.z==0 and not pile().cards[1].up)
+onObjectRandomize(b,"White")
+assert(not pile().reveal and at(1,5)==a and at(1).r.z==180)
+assert(pile().cards[5].up and not pile().cards[1].up)
+act(at(1),"Extraer fondo")
+assert(a.r.z==0 and not a.locked and #pile().cards==4)
+moveAside(a)
+local top=at(1)
+act(top,"Revelar carta superior")
+act(top,"Extraer cartas boca arriba")
+assert(not top.locked and top.r.z==0 and #pile().cards==3 and not pile(2))
+moveAside(top)
+local one,two,three=at(1),at(1,2),at(1,3)
+put(a,one)
+put(c,a)
+assert(at(1)==c and at(1,2)==a and #pile().cards==5)
+assert(tryObjectRandomize(c,"White")==false)
+assert(at(1,4)==c and at(1,5)==a)
+one,two,three=at(1),at(1,2),at(1,3)
+act(one,"Revelar carta superior")
+act(one,"Extraer cartas boca arriba")
+onLoad(onSave())
+assert(#pile().cards==2 and at(1)==two and at(1,2)==three)
+assert(#pile(2).cards==3 and at(2)==one and at(2,2)==c and at(2,3)==a)
+assert(not at(1).menu["Extraer cartas boca arriba"])
+assert(at(2).r.z==0 and at(1).r.z==180 and #scene==count)
+act(at(2),"Extraer cartas boca arriba")
+assert(#onSave().piles==2 and at(2)==one and at(2,2)==c and at(2,3)==a and #scene==count)
+act(at(1),"Extraer superior")
+assert(two.r.z==180 and not two.locked and at(1)==three)
+print("Tomo piles and offerings passed")

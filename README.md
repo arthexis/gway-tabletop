@@ -470,3 +470,36 @@ stores strokes under the managed identity, removes its display on pickup,
 rotation, concealment or container entry and repaints settled visible cards.
 Use a trusted solo save. The save itself contains the drawing data. Never
 write secrets. Native line rendering and transition timing need live checks.
+
+### Materiales, Ofrendas y mazos
+
+**Estado del Tomo** classifies loose adopted table cards as Ofrendas unless
+they belong to a valid Amarre. Its cards are Materiales, including exactly
+one hidden Material (Misterio). Contact alone never creates an Amarre.
+Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
+
+In a separate save, box-select the adopted face-down deck, then use the
+table menu **Preparar mazo del Tomo**. Leave the area to its right clear.
+Wait for completion before saving or interacting. The script takes the
+original cards in index order, including the last [remainder](https://api.tabletopsimulator.com/object/#takeobject),
+and locks them as a physical stack. It never spawns a duplicate. This is
+a custom pile. Use its top card menu for draws, reveals and shuffles.
+Native deal, deck search and drag-to-merge are outside this mode.
+
+- **Revelar carta superior** turns the actual top card over temporarily.
+  **Extraer superior** and **Extraer fondo** preserve the drawn orientation.
+- **Barajar** clears a temporary reveal, shuffles the face-down cards and
+  places permanent face-up inserts at the bottom. Pending a rule for ties,
+  these retain their pre-shuffle relative order. Buried cards show backs
+  until exposed. **Extraer cartas boca arriba** separates all visible
+  entries including the temporary reveal in original order to the right,
+  as one loose card or a face-up Tomo pile. Clear that area between draws.
+- For one selected Ofrenda use **Insertar Ofrenda**, then ping the target
+  pile with Tab. For an Amarre use **Devolver amarre** on a Material.
+  Number the displayed list from 1. Type `!orden 231` for Material 2 on
+  top, then 3, then 1. Supply every index exactly once, then ping the target
+  pile. The Amarre dissolves on success. This explicit gesture replaces
+  dragging locked cards. Insertion covers any temporary reveal.
+- Test on Windows before relying on collision, Tab targeting, button
+  bindings, shuffle hotkeys, ink and save/reload behavior. Use the menu
+  if the native shuffle key is unavailable on the locked top card.
