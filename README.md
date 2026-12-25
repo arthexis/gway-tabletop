@@ -458,3 +458,15 @@ use Save & Play. This standalone mode has no Poker, Masters or MCP handler.
 and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
 number cards count their rank and jokers count zero. A Misterio contributes
 nothing and only displays as Misterio. Physical Windows checks remain pending.
+
+### Escritura y dibujo
+
+On a visible, stationary adopted card outside hands and zones, hold TTS
+Scripting Button 1 and trace with the pointer. Release between strokes.
+Button 2 undoes one stroke. Up to 64 strokes of 256 samples per card.
+This uses [object vector lines](https://api.tabletopsimulator.com/object/#setvectorlines)
+and local coordinates, separate from the built-in table pencil. The script
+stores strokes under the managed identity, removes its display on pickup,
+rotation, concealment or container entry and repaints settled visible cards.
+Use a trusted solo save. The save itself contains the drawing data. Never
+write secrets. Native line rendering and transition timing need live checks.

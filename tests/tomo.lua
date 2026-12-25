@@ -126,3 +126,32 @@ saved.groups[1].items[2].guid=saved.groups[1].items[1].guid
 onLoad(saved)
 assert(#onSave().groups==0)
 print("El Tomo del Poder passed")
+
+local pointer={x=0,y=1,z=0}
+function Player.White.getHoverObject() return a end
+function Player.White.getPointerPosition() return pointer end
+function a.getScale() return {x=1,y=1,z=1} end
+function a.positionToLocal(p) return p end
+function a.getVectorLines() return a.lines or {} end
+function a.setVectorLines(lines) a.lines=lines end
+onScriptingButtonDown(1,"Blue")
+onScriptingButtonDown(1,"White")
+pointer.x=0.3
+onUpdate()
+onScriptingButtonUp(1,"White")
+assert(#a.lines==1 and a.lines[1].points[2].x==0.3)
+a.r.y=90
+a.p.x=50
+onLoad(onSave())
+assert(#a.lines==1 and a.lines[1].points[2].x==0.3)
+onObjectPickUp("White",a)
+a.is_face_down=true
+onScriptingButtonDown(1,"White")
+for i=1,15 do onUpdate() end
+assert(#a.lines==0)
+a.is_face_down=false
+for i=1,15 do onUpdate() end
+assert(#a.lines==1)
+onScriptingButtonDown(2,"White")
+assert(#a.lines==0)
+print("Tomo ink passed")

@@ -45,6 +45,103 @@ local function publicTable(o)
     return true
 end
 
+-- Store strokes by logical identity, never by a transient TTS GUID.
+local ink,shown,pen,ticks={},{},nil,0
+local function eraseDisplay(o)
+    if shown[o] then
+        o.setVectorLines({})
+        shown[o]=nil
+    end
+    if pen and pen.card==o then pen=nil end
+end
+
+local function drawable(o)
+    return o and o.type=="Card" and not o.is_face_down and not o.held_by_color
+        and not o.spawning and (o.resting or o.getLock()) and publicTable(o)
+end
+
+local function paint(o,id)
+    local lines={}
+    for _,points in ipairs(ink[id]) do
+        if #points>=2 then
+            table.insert(lines,{points=points,color={0.1,0.25,0.85},thickness=0.025})
+        end
+    end
+    o.setVectorLines(lines)
+    shown[o]=id
+end
+
+local function sample()
+    if not pen then return end
+    local o,p=pen.card,Player[pen.color]
+    if not p.host or p.getHoverObject()~=o or not drawable(o)
+        or identity(o.getGMNotes())~=pen.id then pen=nil return end
+    local v=o.positionToLocal(p.getPointerPosition())
+    local s,scale=o.getBoundsNormalized().size,o.getScale()
+    if math.abs(v.x*scale.x)>s.x/2 or math.abs(v.z*scale.z)>s.z/2 then pen=nil return end
+    local line=pen.line
+    local last=line[#line]
+    if last and (last.x-v.x)^2+(last.z-v.z)^2<0.0004 then return end
+    if #line>=256 then pen=nil return end
+    line[#line+1]={x=v.x,y=(s.y/2+0.012)/scale.y,z=v.z}
+    if #line==2 then table.insert(ink[pen.id],line) end
+    if #line>=2 then paint(o,pen.id) end
+end
+
+function onScriptingButtonDown(index,color)
+    local p=Player[color]
+    if not p.host or (index~=1 and index~=2) then return end
+    pen=nil
+    local o=p.getHoverObject()
+    if not drawable(o) then return end
+    local id=identity(o.getGMNotes())
+    if not id or inventory()[id]~=o then return end
+    if not shown[o] and #o.getVectorLines()>0 then
+        return printToColor("Hay trazos externos en esta carta.",color)
+    end
+    ink[id]=ink[id] or {}
+    if index==2 then
+        table.remove(ink[id])
+        paint(o,id)
+    elseif #ink[id]<64 then
+        pen={card=o,id=id,color=color,line={}}
+        sample()
+    else printToColor("Límite de trazos alcanzado.",color) end
+end
+
+function onScriptingButtonUp(index,color)
+    if index==1 and pen and color==pen.color then pen=nil end
+end
+
+function onObjectPickUp(_,o) eraseDisplay(o) end
+function onObjectEnterZone(_,o) eraseDisplay(o) end
+function onObjectDestroy(o) shown[o]=nil if pen and pen.card==o then pen=nil end end
+
+function onUpdate()
+    for o,id in pairs(shown) do
+        if not drawable(o) or identity(o.getGMNotes())~=id then eraseDisplay(o) end
+    end
+    sample()
+    ticks=ticks+1
+    if ticks%15~=0 or not next(ink) then return end
+    local seen=inventory()
+    for id,lines in pairs(ink) do
+        local o=seen[id]
+        if #lines>0 and drawable(o) and not shown[o] and #o.getVectorLines()==0 then paint(o,id) end
+    end
+end
+
+local function restoreInk()
+    local seen=inventory()
+    for id,lines in pairs(ink) do
+        local o=seen[id]
+        if o and o.type=="Card" and #lines>0 then
+            o.setVectorLines({})
+            if drawable(o) then paint(o,id) end
+        end
+    end
+end
+
 local function near(a,b) return math.abs(a-b)<0.02 end
 local function sameAngle(a,b) return math.abs((a-b+180)%360-180)<0.5 end
 
@@ -210,6 +307,7 @@ function onPlayerChangeColor() pending=nil end
 
 function tryObjectEnterContainer(container,object)
     if owner[container.getGUID()] or owner[object.getGUID()] then return false end
+    eraseDisplay(object)
     -- Allow loose adopted cards to touch before the host creates a group.
     if container.type=="Card" and object.type=="Card" and
         identity(container.getGMNotes()) and identity(object.getGMNotes()) then return false end
@@ -217,7 +315,9 @@ function tryObjectEnterContainer(container,object)
 end
 
 function tryObjectRotate(object)
-    return not owner[object.getGUID()]
+    if owner[object.getGUID()] then return false end
+    eraseDisplay(object)
+    return true
 end
 
 local function create(color)
@@ -246,7 +346,7 @@ local function create(color)
 end
 
 function onSave()
-    return JSON.encode({version=1,groups=groups})
+    return JSON.encode({version=1,groups=groups,ink=ink})
 end
 
 local function validSave(data)
@@ -267,10 +367,12 @@ end
 
 function onLoad(saved)
     groups,owner,pending={},{},nil
+    ink,shown,pen,ticks={},{},nil,0
     addContextMenuItem("Nuevo Amarre",create)
     if not saved or saved=="" then return end
     local ok,data=pcall(JSON.decode,saved)
     if not ok or not validSave(data) then return end
+    if type(data.ink)=="table" then ink=data.ink restoreInk() end
     for _,g in ipairs(data.groups) do
         table.insert(groups,g)
         for i,m in ipairs(g.items) do
