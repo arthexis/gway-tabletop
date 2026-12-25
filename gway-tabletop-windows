@@ -1,0 +1,6 @@
+#!/bin/sh
+# A dedicated, pinned SSH identity must be restricted to the Windows provider.
+exec /usr/bin/ssh -T -F /etc/gway-tabletop/ssh_config \
+    -oBatchMode=yes -oStrictHostKeyChecking=yes -oClearAllForwardings=yes \
+    -oForwardAgent=no -oConnectTimeout=2 -oConnectionAttempts=1 \
+    tabletop-windows gway-tabletop-mcp

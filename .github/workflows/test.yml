@@ -23,3 +23,19 @@ jobs:
       - run: lua5.2 tests/global.lua
       - run: lua5.2 tests/poker.lua
       - run: lua5.2 tests/operations.lua
+  federation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: arthexis/gway-remote
+          ref: 3d27716dc862960dee438bb4a987b73c03e55e56
+          path: remote-contract
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: PYTHONPATH=.:remote-contract python tests/gway_contract.py
