@@ -126,3 +126,83 @@ For live acceptance repeat with 52 and 54 active cards. Verify split sizes,
 draw and flip a loose card, check the host hand, collect and compare counts.
 Repeat the same deal with the original ID and revision and verify only one
 deal occurred. Disable controls and confirm snapshot returns disabled.
+
+## P3 GWay Remote provider
+
+The provider speaks newline-delimited MCP JSON-RPC over stdio (2025-03-26).
+It uses only Python 3.11+ and the standard library. The existing GWay gateway
+authenticates the caller, adds and consumes the routing argument `node`, and
+enforces OAuth before dispatch. Restrict direct stdio access to the trusted
+operator. A local caller can otherwise invoke every declared tool.
+
+| GWay scope | Federated names (prefix each with `tabletop__`) |
+| --- | --- |
+| gway:read | status, deck_list, snapshot, deck_inspect |
+| gway:execute for private reads | hand_inspect, deck_order |
+| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect |
+
+The read projection drops order even if local order inspection is enabled.
+A snapshot includes visible loose card faces, table handles, counts and
+revision. Hand values are restricted to the enabling host by Lua. Order also
+requires the explicit local order toggle. Use a trusted solo test save.
+Status pings Global and can succeed while table controls are disabled.
+
+### Offline Windows smoke test
+
+From the checkout, run the following in PowerShell. It lists all 13 local
+names without contacting a game or registering anything.
+
+```powershell
+@(
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}'
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+) | py -3 tabletop_mcp.py
+```
+
+After registration a client can read `tabletop__snapshot` with a registered
+node ID, then use the returned revision and deck GUID in `tabletop__deck_deal`.
+This is an illustrative argument object. Supply real values and a fresh ID.
+
+```json
+{"node":"test-host","deck":"abcdef","player":"White","count":2,
+ "revision":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-1","request_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+```
+
+Allow six seconds for the local editor exchange within the GWay stdio budget.
+A write may continue in Lua after an MCP timeout. On `outcome_unknown` or a
+transport failure, inspect the table. Reconcile using the original request ID
+and unchanged arguments within the same enabled session. Never generate a new
+ID for an uncertain write. There are no automatic retries. Receipts live in
+Lua, with the P2 retention and reload limits above.
+
+### Registration artifacts (inactive)
+
+Use an immutable, trusted checkout pinned to a full commit. Choose one executable.
+
+- `gway-tabletop-mcp` starts the provider beside the game on a POSIX host with
+  /usr/bin/python3 and shared loopback. Keep the launcher beside its modules.
+- `gway-tabletop-windows` connects the POSIX node to a separately provisioned
+  Windows host over SSH stdio. It requires a protected /etc/gway-tabletop/ssh_config
+  with a fixed tabletop-windows alias, dedicated identity and pinned host key.
+  Restrict that key on Windows to a forced command running the matching
+  tabletop_mcp.py with a fixed Python path and no forwarding or shell.
+  The literal command name sent over SSH is gway-tabletop-mcp. Do not expose
+  the game's editor ports. SSH availability is required for discovery in this
+  configuration. Distinguish a missing SSH route from a reachable provider
+  reporting the game offline.
+
+Preview the node registry v1 manifest from the pinned checkout on POSIX.
+
+```sh
+python3 provider_manifest.py --revision "$(git rev-parse HEAD)" --executable "$PWD/gway-tabletop-windows"
+```
+
+The renderer prints JSON only. An authorized installation would publish it as
+root-owned /etc/gway-mcp-providers/tabletop.json on the chosen node. Neither
+tests nor this command install files, create SSH access or alter Watchtower.
+
+Run `PYTHONPATH=.:/path/to/gway-remote python tests/gway_contract.py` as a
+non-root user on Linux. CI pins the GWay Remote checkout in test.yml.
+The contract test uses real discovery, routing and stdio with simulated game
+responses. Live Windows SSH, OAuth admission and TTS acceptance are separate.

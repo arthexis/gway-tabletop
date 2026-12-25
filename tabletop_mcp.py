@@ -1,0 +1,206 @@
+"""GWay node provider. Only the local bridge may access TTS editor sockets."""
+
+import asyncio
+import json
+import re
+import sys
+from uuid import uuid4
+
+import bridge
+
+VERSION = "2025-03-26"
+MAX_FRAME = 32768
+# Private observations require the same admission as mutations.
+TOOLS = {
+    "status": ("ping", "Check TTS Global ping without changing the table."),
+    "deck_list": ("list", "List managed table decks and their counts."),
+    "snapshot": ("snapshot", "Read the revision, counts, table handles and public faces."),
+    "deck_inspect": ("inspect", "Read deck size and orientation without its order."),
+    "deck_order": ("inspect", "Read private deck order only after separate host opt-in."),
+    "hand_inspect": ("hand", "Read the enabling host's own hand only."),
+    "deck_shuffle": ("shuffle", "Shuffle one deck and verify its order changed."),
+    "deck_cut": ("cut", "Split a deck leaving at least two cards per pile."),
+    "deck_draw": ("draw", "Draw one card to clear table coordinates x,z."),
+    "deck_deal": ("deal", "Deal count cards to the specified seat."),
+    "card_move": ("move", "Move a loose table card to x,z."),
+    "card_flip": ("flip", "Turn over a loose table card."),
+    "deck_collect": ("collect", "Collect all active cards including hands. Leave reserve jokers."),
+}
+PUBLIC = {"status", "deck_list", "snapshot", "deck_inspect"}
+FIELDS = {
+    "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
+    "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
+    "player": {"type": "string", "pattern": "^[A-Z][a-z]{1,11}$"},
+    "count": {"type": "integer", "minimum": 1, "maximum": 54},
+    "revision": {"type": "string", "pattern": "^[a-f0-9]{32}-[0-9]+$",
+                 "description": "Use the revision from a fresh snapshot."},
+    "request_id": {"type": "string", "pattern": "^[a-f0-9]{32}$",
+                   "description": "Unique mutation ID. Preserve it and all arguments on retry."},
+    **{k: {"type": "number", "minimum": -40, "maximum": 40} for k in ("x", "z")},
+}
+ERRORS = frozenset("""disabled invalid_arguments request_conflict busy stale_revision
+invalid_identity missing_card moving overlapping_hands invalid_index foreign_cards
+locked_object check_reserve forbidden unknown_deck unknown_target invalid_count
+unknown_hand place_one_card_on_table check_table timeout_check_table""".split())
+
+
+def fields(action):
+    keys = bridge.SCHEMA[action].split()
+    if action in bridge.WRITES:
+        keys.extend(("revision", "request_id"))
+    return keys
+
+
+def declarations():
+    for name, (action, description) in TOOLS.items():
+        keys = fields(action)
+        properties = {k: FIELDS[k] for k in keys}
+        if action == "cut":
+            properties["count"] = dict(FIELDS["count"], minimum=2, maximum=52)
+        yield dict(name=name, description=description,
+                   inputSchema=dict(type="object", properties=properties,
+                                    required=keys, additionalProperties=False),
+                   annotations=dict(readOnlyHint=name in PUBLIC,
+                                    destructiveHint=action in bridge.WRITES))
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("invalid response")
+
+
+def count(n):
+    require(type(n) is int and 0 <= n <= 54)
+    return n
+
+
+def card(value):
+    require(isinstance(value, str) and re.fullmatch(
+        r"(?:[A2-9JQK]|10)[SHDC]|JOKER_(?:RED|BLACK)", value))
+    return value
+
+
+def mapping(value, key, sanitize):
+    # TTS may serialize an empty Lua table as an empty array.
+    if value == []:
+        return {}
+    require(type(value) is dict and len(value) <= 54)
+    result = {}
+    for k, v in value.items():
+        require(bridge.valid(key, k))
+        result[k] = sanitize(v)
+    return result
+
+
+def sanitize(name, data):
+    require(type(data) is dict)
+    if name in ("deck_list", "snapshot"):
+        result = {"decks": mapping(data["decks"], "deck", count)}
+        if name == "snapshot":
+            require(type(data["playing"]) is bool)
+            result.update(playing=data["playing"], active=count(data["active"]),
+                          reserve=count(data["reserve"]),
+                          cards=mapping(data["cards"], "card",
+                                        lambda v: v if v == "hidden" else card(v)),
+                          hands=mapping(data["hands"], "player", count))
+            require(result["active"] in (52, 54) and
+                    result["active"] + result["reserve"] == 54 and
+                    sum(result["decks"].values()) + len(result["cards"])
+                    + sum(result["hands"].values()) == result["active"])
+        return result
+    if name == "deck_inspect":
+        require(type(data["face_down"]) is bool)
+        return dict(count=count(data["count"]), face_down=data["face_down"])
+    if name in ("deck_order", "hand_inspect"):
+        key = "order" if name == "deck_order" else "cards"
+        values = data[key]
+        if values == {}:
+            values = []
+        require(type(values) is list and len(values) == count(data["count"]))
+        ids = [card(x) for x in values]
+        require(len(set(ids)) == len(ids))
+        return {"count": len(ids), key: ids}
+    require(data["verified"] is True and count(data["active"]) in (52, 54))
+    return dict(verified=True, active=data["active"])
+
+
+async def invoke(name, args):
+    if type(name) is not str or name not in TOOLS or type(args) is not dict:
+        return {"error": "invalid_tool_call"}
+    action = TOOLS[name][0]
+    if (set(args) != set(fields(action)) or
+            not all(bridge.valid(k, v) for k, v in args.items()) or
+            (action == "cut" and not 2 <= args["count"] <= 52)):
+        return {"error": "invalid_arguments"}
+    params = dict(args)
+    request_id = params.pop("request_id", None) or uuid4().hex
+    receipt = {"request_id": request_id}
+    try:
+        reply = await bridge.request(action, request_id=request_id, timeout=6, **params)
+        if name == "status":
+            return {"connected": True}
+        if "error" in reply:
+            code = reply["error"]
+            return dict(receipt, error=code if code in ERRORS else "invalid_reply")
+        data = reply["result"]
+        if name == "deck_order" and "order" not in data:
+            return dict(receipt, error="order_disabled")
+        require(bridge.valid("revision", reply["revision"]))
+        return dict(receipt, revision=reply["revision"], result=sanitize(name, data))
+    except ConnectionRefusedError:
+        return {"connected": False} if name == "status" else dict(receipt, error="offline")
+    except (OSError, ValueError, KeyError, TypeError):
+        # Never expose raw exceptions, editor events or ambiguous write outcomes.
+        code = "outcome_unknown" if action in bridge.WRITES else "provider_unavailable"
+        return dict(receipt, error=code)
+
+
+def error(rid, code, message):
+    return dict(jsonrpc="2.0", id=rid, error=dict(code=code, message=message))
+
+
+async def dispatch(req):
+    if (type(req) is not dict or req.get("jsonrpc") != "2.0"
+            or type(req.get("method")) is not str):
+        return error(None, -32600, "Invalid request")
+    if "id" not in req:
+        return None  # A notification can never execute a tool.
+    rid = req["id"]
+    if type(rid) not in (str, int):
+        return error(None, -32600, "Invalid request")
+    method = req["method"]
+    if method == "initialize":
+        result = dict(protocolVersion=VERSION, capabilities={"tools": {}},
+                      serverInfo=dict(name="gway-tabletop", version="1"))
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": list(declarations())}
+    elif method == "tools/call":
+        params = req.get("params")
+        if type(params) is not dict:
+            return error(rid, -32602, "Invalid params")
+        data = await invoke(params.get("name"), params.get("arguments", {}))
+        result = {"content": [{"type": "text", "text": json.dumps(data)}],
+                  "isError": "error" in data}
+    else:
+        return error(rid, -32601, "Method not found")
+    return dict(jsonrpc="2.0", id=rid, result=result)
+
+
+def main():
+    stream = sys.stdin.buffer
+    while raw := stream.readline(MAX_FRAME + 1):
+        if len(raw) > MAX_FRAME:
+            return
+        try:
+            reply = asyncio.run(dispatch(json.loads(raw)))
+        except (ValueError, RecursionError):
+            reply = error(None, -32700, "Parse error")
+        if reply is not None:
+            sys.stdout.buffer.write(json.dumps(reply, separators=(",", ":")).encode() + b"\n")
+            sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main()

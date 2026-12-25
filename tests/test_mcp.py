@@ -1,0 +1,121 @@
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import tabletop_mcp as mcp
+
+RID = "a"*32
+REV = "b"*32+"-2"
+DEAL = dict(request_id=RID, revision=REV, deck="123abc", count=2, player="White")
+
+
+def rpc(method, **params):
+    return dict(jsonrpc="2.0", id=1, method=method, params=params)
+
+
+class Provider(unittest.IsolatedAsyncioTestCase):
+    def test_stdio(self):
+        frames = [rpc("initialize"), {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                  rpc("tools/list"), rpc("tools/call", name="eval"), rpc("ping")]
+        proc = subprocess.run([sys.executable, "tabletop_mcp.py"], timeout=5, check=True,
+                              capture_output=True, text=True,
+                              input="".join(json.dumps(x)+"\n" for x in frames))
+        init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
+        self.assertEqual(init["protocolVersion"], "2025-03-26")
+        self.assertEqual(len(catalog["tools"]), 13)
+        self.assertTrue(invalid["isError"])
+        self.assertEqual(pong, {})
+        self.assertFalse(proc.stderr)
+
+    async def test_refuse_overrides_and_notifications(self):
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            for bad in ({"node": "other"}, {"scope": "execute"}, {"request_id": None},
+                        {"timeout": 5}, {"code": "x"}, {"count": True}, {"revision": ""}):
+                result = await mcp.invoke("deck_deal", DEAL | bad)
+                self.assertEqual(result["error"], "invalid_arguments")
+            msg = rpc("tools/call", name="deck_deal", arguments=DEAL)
+            del msg["id"]
+            self.assertIsNone(await mcp.dispatch(msg))
+            call.assert_not_called()
+
+    async def test_offline_reconnect_and_receipts(self):
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            call.side_effect = [ConnectionRefusedError(), {}, TimeoutError("private"),
+                                {"revision": REV, "result": {"active": 54, "verified": True}},
+                                {"error": "stale_revision"}, {"error": "private"}]
+            self.assertEqual(await mcp.invoke("status", {}), {"connected": False})
+            self.assertEqual(await mcp.invoke("status", {}), {"connected": True})
+            self.assertEqual(await mcp.invoke("deck_deal", DEAL),
+                             dict(error="outcome_unknown", request_id=RID))
+            receipt = await mcp.invoke("deck_deal", DEAL)
+            self.assertEqual(receipt["request_id"], RID)
+            self.assertTrue(receipt["result"]["verified"])
+            call.assert_awaited_with("deal", **DEAL, timeout=6)
+            self.assertEqual((await mcp.invoke("deck_deal", DEAL))["error"], "stale_revision")
+            self.assertEqual((await mcp.invoke("deck_deal", DEAL))["error"], "invalid_reply")
+            self.assertEqual(call.await_count, 6)
+
+    async def test_redact(self):
+        data = dict(order=["AS", "2S"], count=2, face_down=True, secret="private")
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            call.return_value = dict(revision=REV, result=data)
+            args = {"deck": "123abc"}
+            public = await mcp.invoke("deck_inspect", args)
+            self.assertEqual(public["result"], dict(count=2, face_down=True))
+            private = await mcp.invoke("deck_order", args)
+            self.assertEqual(private["result"]["order"], ["AS", "2S"])
+            del data["order"]
+            self.assertEqual((await mcp.invoke("deck_order", args))["error"], "order_disabled")
+            data.update(active=52, reserve=2, decks={"123abc": 50}, hands={"White": 1},
+                        cards={"abcdef": "hidden"}, playing=True)
+            result = await mcp.invoke("snapshot", {})
+            self.assertNotIn("private", str(result))
+            self.assertEqual(result["result"]["active"], 52)
+            data["hands"]["White"] = ["AS"]
+            self.assertEqual((await mcp.invoke("snapshot", {}))["error"], "provider_unavailable")
+
+    async def test_real_loopback(self):
+        async def fake(reader, writer):
+            frame = json.loads(await reader.read())["customMessage"]
+            writer.close()
+            self.assertEqual(frame["request_id"], RID)
+            self.assertEqual(frame["action"], "deal")
+            _, out = await asyncio.open_connection("127.0.0.1", reply_port)
+            response = {**frame, "result": {"verified": True, "active": 52}}
+            out.write(json.dumps(dict(messageID=4, customMessage=response)).encode())
+            await out.drain()
+            out.close()
+            await out.wait_closed()
+
+        import socket
+        import functools
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            reply_port = sock.getsockname()[1]
+        async with await asyncio.start_server(fake, "127.0.0.1", 0) as server:
+            request = functools.partial(mcp.bridge.request, game_port=server.sockets[0].getsockname()[1],
+                                        reply_port=reply_port)
+            with patch("bridge.request", request):
+                msg = await mcp.dispatch(rpc("tools/call", name="deck_deal", arguments=DEAL))
+        receipt = json.loads(msg["result"]["content"][0]["text"])
+        self.assertEqual(receipt["result"], {"verified": True, "active": 52})
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX registration")
+class Manifest(unittest.TestCase):
+    def test_fixed_launcher(self):
+        import provider_manifest
+        for file in ("gway-tabletop-mcp", "gway-tabletop-windows"):
+            path = str(Path(file).resolve())
+            data = provider_manifest.manifest("c"*40, path)
+            self.assertEqual(data["argv"], [path])
+            self.assertEqual(data["source_id"], "tabletop")
+            for rev, exe in [("main", path), ("f"*40, file),
+                             ("f"*40, str(Path("bridge.py").resolve()))]:
+                with self.assertRaises(ValueError):
+                    provider_manifest.manifest(rev, exe)
