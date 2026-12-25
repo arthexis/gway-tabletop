@@ -645,6 +645,9 @@ function onExternalMessage(q)
     if q.action=="ping" then
         return sendExternalMessage({protocol=q.protocol,request_id=q.request_id,action="pong"})
     end
+    if q.action=="game_state" or q.action=="game_hand" or q.action=="game_play" then
+        return sendExternalMessage({protocol=q.protocol,action=q.action,request_id=q.request_id,error="disabled"})
+    end
     if type(q.action)~="string" or not (reads[q.action] or writes[q.action]) then return end
     local function reply(result,err,rev)
         sendExternalMessage({protocol=q.protocol,request_id=q.request_id,action=q.action,

@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 17)
+        self.assertEqual(len(catalog["tools"]), 20)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)

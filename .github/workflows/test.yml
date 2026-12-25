@@ -25,6 +25,12 @@ jobs:
       - run: lua5.2 tests/operations.lua
       - run: lua5.2 tests/ranking.lua
       - run: lua5.2 tests/native.lua
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "Pillow>=10.1,<14"
+      - run: python custom_game.py games/masters.json compiled
+      - run: cat compiled/Global.lua tests/custom.lua | lua5.2
   federation:
     runs-on: ubuntu-latest
     steps:

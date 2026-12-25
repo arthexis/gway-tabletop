@@ -177,9 +177,9 @@ operator. A local caller can otherwise invoke every declared tool.
 
 | GWay scope | Federated names (prefix each with `tabletop__`) |
 | --- | --- |
-| gway:read | status, deck_list, snapshot, deck_inspect, events |
-| gway:execute for private reads | hand_inspect, deck_order, diagnostics, poker_state |
-| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange |
+| gway:read | status, deck_list, snapshot, deck_inspect, events, game_state |
+| gway:execute for private reads | hand_inspect, deck_order, diagnostics, poker_state, game_hand |
+| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange, game_play |
 
 The read projection drops order even if local order inspection is enabled.
 A snapshot includes visible loose card faces, table handles, counts and
@@ -188,7 +188,7 @@ Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 17 local
+From the checkout, run the following in PowerShell. It lists all 20 local
 names without contacting a game or registering anything.
 
 ```powershell
@@ -361,3 +361,74 @@ ID. On an interrupted game re-enable the bridge and collect or abort.
 If cards are missing, restore the full managed set before collecting.
 Verify live that Blue stays hidden, White's prompts are private, the discard
 pile forms face down, and collection restores 52 or 54 cards as configured.
+
+## P6 · Custom games and Masters of the Art
+
+Use a separate, blank test save. The generated Global script is a standalone
+alternative to poker. With Python 3.11+ and Pillow installed, run in PowerShell:
+
+```powershell
+py -3 custom_game.py games/masters.json .\masters
+Get-Content .\masters\Global.lua -Raw -Encoding UTF8 | Set-Clipboard
+```
+
+Paste into **Scripting → Lua Editor → Global** and use **Save & Play**.
+Keep the output directory in place. The two 9×7 sheets each hold 54 unique
+faces plus a hidden row. Local file URLs are for testing on one machine.
+For a freeform, unscripted deck only, copy Deck.json into
+`Saves\Saved Objects`. Do not also spawn it in the scripted game.
+
+The scripted version keeps the Codex, hands, Burial, Gold, Wounds and bag
+in Lua. Only summoned Masters are projected as locked table cards. Tapped
+cards rotate. The script controls play, including discards and removals.
+Manual movement of the generated objects is unsupported. A large field
+may require a larger table. Start with an empty table centered at the origin.
+
+### Play the two-seat prototype
+
+White acts first. Use White and Blue locally, or sit at White and type
+`!bridge Blue` as host with Blue empty. That assigns Blue to the local
+provider. Disable with `!bridge off`. Load and seat changes revoke access.
+
+| Chat command | Rule |
+| --- | --- |
+| !hand / !state | Private IDs with Power/Effect, or public state. An asterisk marks tapped cards. |
+| !choose 3 | Choose one of nine personal Wounds, White then Blue. Each also receives four Masters. |
+| !draw | Take the top card once this turn. |
+| !summon ARI1 | Summon one Master from hand for free each turn. Substitute an ID in your hand. |
+| !gold ARI1 / !power ARI1 | Tap for one Gold or add printed Power in your color to the hidden bag. |
+| !challenge ARI1 TAU2 | Tap one or more ready Masters and add their Power. |
+| !respond GEM1 / !respond | Defender may tap ready Masters or pass. Draw until a color repeats. That color wins. Without a pair the initiator loses. |
+| !bury ARI1 / !destroy ARI1 | Move your hand card or field card to the shared Burial. |
+| !end | Pass the turn. The incoming player gains one Gold per ready Master before untapping. |
+
+No per-turn challenge limit. Drawn counters are consumed and others persist.
+The loser receives a random remaining Wound. The ninth brings Enlightenment
+and removes that player. The other player wins. Wounds count toward the hand
+but stay separate from the 108 Masters and cannot be buried in this prototype.
+
+The local CLI equivalents are `bridge.py game_state`, `bridge.py game_hand`
+and `bridge.py game_play --command "choose 3" --revision REV --request-id ID`.
+Use the same command text without the exclamation point for MCP.
+Only tabletop__game_state is public. tabletop__game_hand and
+tabletop__game_play require execute scope. No tool can inspect bag contents,
+Codex order or the replay. Keep saves private: they contain the initial seed
+and actions. Loading replays accepted moves against the same definition
+fingerprint and rebuilds the public field. The deterministic shuffle is for
+reproducible testing with a trusted host.
+
+### Define another fixture
+
+Copy [games/masters.json](games/masters.json). Set a unique lowercase game ID,
+title, opening draw count, Wound limit and 2–216 cards with unique uppercase
+IDs, names, palette groups 1–4 and Power/Effect 0–3. The masters profile
+requires Power + Effect = 3. The sandbox profile skips initial Wound selection
+and passive income and permits repeated draws and summons. Both share the
+two-seat action vocabulary. The definition contains data only.
+
+This fixture uses provisional sign/slot labels and rotating Power values,
+nine cards per zodiac sign and 27 per season (Spring through Winter).
+Artist identities, individual effects, bonus triggers and seasonal abilities
+are not assigned. Effect is displayed as a budget only. Gold is tracked
+without a spending rule. P6 tests gameplay infrastructure and replay, not
+final card balance.

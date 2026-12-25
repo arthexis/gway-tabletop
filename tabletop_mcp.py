@@ -12,6 +12,9 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "game_state": ("game_state", "Custom game public zones, turn, Gold and Wound counts."),
+    "game_hand": ("game_hand", "Read only the custom game's assigned Blue hand."),
+    "game_play": ("game_play", "Play one Blue command in the custom game with the current revision."),
     "poker_state": ("poker", "Read the draw phase. Assistant cards only on its turn, both hands at showdown."),
     "poker_exchange": ("exchange", "Discard once by ascending 1-based positions, e.g. 135 or keep. Never disclose choices before showdown."),
     "events": ("events", "Last 32 reconciled changes. Refresh snapshot after gaps or epoch changes."),
@@ -30,8 +33,10 @@ TOOLS = {
     "card_flip": ("flip", "Turn over a loose table card."),
     "deck_collect": ("collect", "Collect all active cards including hands. Leave reserve jokers."),
 }
-PUBLIC = {"events", "status", "deck_list", "snapshot", "deck_inspect"}
+PUBLIC = {"game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
+    "command": {"type": "string", "maxLength": 128,
+                "description": "choose N, draw, summon ID, gold ID, power IDs, challenge IDs, respond [IDs], bury ID, destroy ID, end"},
     "slots": {"type": "string", "minLength": 1, "pattern": "^(keep|1?2?3?4?5?)$"},
     "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
@@ -99,6 +104,43 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name.startswith("game_"):
+        def identifier(key):
+            require(type(key) is str and re.fullmatch("[A-Z][A-Z0-9_]{0,11}", key))
+            return key
+
+        def integer(n, limit=216):
+            require(type(n) is int and 0 <= n <= limit)
+            return n
+
+        if name == "game_play":
+            require(data["accepted"] is True)
+            return {"accepted": True}
+        if name == "game_hand":
+            cards, wounds = data["cards"], data["wounds"]
+            cards, wounds = ([] if cards == {} else cards), ([] if wounds == {} else wounds)
+            require(type(cards) is list and len(cards) <= 216 and type(wounds) is list and len(wounds) <= 20)
+            return dict(cards=[dict(id=identifier(x["id"]), power=integer(x["power"],3),
+                                    effect=integer(x["effect"],3)) for x in cards],
+                        wounds=[integer(n,20) for n in wounds])
+        require(type(data["game"]) is str and re.fullmatch("[a-z][a-z0-9_]{0,23}", data["game"]))
+        require(data["phase"] in ("choose", "turn", "response", "finished"))
+        result = dict(game=data["game"], phase=data["phase"], round=integer(data["round"], 10**9),
+                      codex=integer(data["codex"]), burial=integer(data["burial"]))
+        for key in ("actor", "turn", "winner", "last"):
+            if key in data:
+                require(data[key] in ("White", "Blue"))
+                result[key] = data[key]
+        for color in ("White", "Blue"):
+            player = data[color]
+            field = player["field"]
+            if field == []:
+                field = {}
+            require(type(field) is dict and all(type(t) is bool for t in field.values()))
+            result[color] = dict(hand=integer(player["hand"],236), wounds=integer(player["wounds"],20),
+                                 gold=integer(player["gold"],10**9),
+                                 field={identifier(k): v for k,v in field.items()})
+        return result
     if name == "poker_state":
         phase = data["phase"]
         require(phase in ("idle", "human", "assistant", "showdown"))
