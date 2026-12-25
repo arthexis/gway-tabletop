@@ -65,7 +65,7 @@ card is silently regenerated. External controls start disabled.
 ## Automated checks
 
 With Pillow installed, run `python -m unittest discover -s tests -v`,
-`lua tests/global.lua`, `lua tests/poker.lua` and `lua tests/operations.lua` from the repository root.
+`lua tests/global.lua`, `lua tests/poker.lua`, `lua tests/operations.lua` and `lua tests/ranking.lua` from the repository root.
 These use a simulated TCP peer and Lua test doubles for the game engine.
 
 ## P2 local operations
@@ -137,8 +137,8 @@ operator. A local caller can otherwise invoke every declared tool.
 | GWay scope | Federated names (prefix each with `tabletop__`) |
 | --- | --- |
 | gway:read | status, deck_list, snapshot, deck_inspect, events |
-| gway:execute for private reads | hand_inspect, deck_order, diagnostics |
-| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect |
+| gway:execute for private reads | hand_inspect, deck_order, diagnostics, poker_state |
+| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange |
 
 The read projection drops order even if local order inspection is enabled.
 A snapshot includes visible loose card faces, table handles, counts and
@@ -147,7 +147,7 @@ Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 15 local
+From the checkout, run the following in PowerShell. It lists all 17 local
 names without contacting a game or registering anything.
 
 ```powershell
@@ -259,3 +259,64 @@ a hand and regroup. Verify fresh handles, stale revision rejection and
 conservation of 54 physical cards. Check that player view rejects another
 seat and order inspection. Switch views, then save and rewind. Confirm the
 bridge is disabled and that enabling restores player view with a fresh epoch.
+
+## P5 · Five-card draw against ChatGPT
+
+Use a private, single-player test table with one face-down managed deck
+and standard White and Blue hand zones. Sit at White and leave Blue empty
+with its hand hidden from White. Keep the area six units left of the deck
+clear for discards. Use the same release of Global.lua, bridge and provider.
+This is a no-betting showdown with one draw each. No API key or model is
+embedded. ChatGPT chooses its own discards through MCP when connected.
+
+1. Choose 52 or 54 cards before play. Enable the local bridge and select
+   **Poker: play ChatGPT** from the table menu. The game shuffles, deals five
+   to White and five to Blue, and prints numbered cards privately to White.
+2. Use the printed slot numbers, independent of physical hand order. Type
+   `!draw 13` in TTS chat to replace slots 1 and 3 or `!draw keep` to stand
+   pat. Use ascending, distinct digits 1–5. The handler suppresses the command.
+   Leave cards in their zones and wait for the ChatGPT turn message.
+3. Tell ChatGPT to play its turn on the registered node. It calls
+   `tabletop__poker_state`, chooses from its five cards in returned order
+   and calls `tabletop__poker_exchange` once with node, slots, the current
+   revision and a new 32-character lowercase hex request_id. It should keep
+   its hand and choice private until showdown. After confirmation, read
+   poker_state again for both final hands, categories and winner.
+4. TTS announces the result in chat. Select **Poker: collect or abort** to
+   regroup active cards, preserve locked jokers and reset the session.
+   A new game always requires a local start. No background agent polls.
+
+For a local test without MCP, use a second operator at the Windows terminal.
+The terminal sees Blue's private cards. The example keeps all five.
+
+```powershell
+$s = py -3 bridge.py poker | ConvertFrom-Json
+if ($s.result.phase -eq "assistant") {
+    $s.result.assistant
+    $id = [guid]::NewGuid().ToString("N")
+    py -3 bridge.py exchange --slots keep --revision $s.revision --request-id $id
+    py -3 bridge.py poker
+}
+```
+
+### Rules and recovery
+
+Each side can replace zero to five cards from the remaining stock. Discards
+stay out until collection. Both jokers are fully wild in 54-card mode.
+Five of a kind beats a straight flush. The highest legal rank wins, then
+kickers. Aces can be low in A-2-3-4-5. Suits never break ties. Natural and
+wild hands with identical ranks tie.
+
+Both poker tools require execute scope. Before showdown only Blue's hand is
+returned, and only during its turn. Generic tools, including the host hand,
+deck order and raw table operations, are blocked for the duration. The host
+still controls TTS itself. Use a trusted solo table. Do not stream the private
+terminal or tool transcript to an opponent.
+
+Changing hand membership or stock order between turns invalidates play.
+Reloading an active hand requires local collection rather than resuming it.
+After a timeout check state before retrying with the original arguments and
+ID. On an interrupted game re-enable the bridge and collect or abort.
+If cards are missing, restore the full managed set before collecting.
+Verify live that Blue stays hidden, White's prompts are private, the discard
+pile forms face down, and collection restores 52 or 54 cards as configured.
