@@ -1,6 +1,8 @@
-"""One-shot, loopback-only Tabletop Simulator transport probe."""
+"""One-shot, loopback-only Tabletop Simulator poker bridge."""
 
+import argparse
 import asyncio
+import re
 import json
 import sys
 from uuid import uuid4
@@ -10,11 +12,51 @@ PROTOCOL = "gway-tabletop/1"
 LIMIT = 8192
 
 
-async def ping(*, game_port=39999, reply_port=39998, timeout=5):
-    request_id = uuid4().hex
+READS = {"list": "", "inspect": "deck", "snapshot": "", "hand": "player"}
+WRITES = {"shuffle": "deck", "cut": "deck count", "draw": "deck x z",
+          "deal": "deck player count", "move": "card x z", "flip": "card",
+          "collect": ""}
+SCHEMA = {"ping": "", **READS, **WRITES}
+
+
+def valid(key, value):
+    if key == "count":
+        return type(value) is int and 1 <= value <= 54
+    if key in ("x", "z"):
+        return type(value) in (int, float) and -40 <= value <= 40
+    patterns = {"deck": "[a-f0-9]{6}", "card": "[a-f0-9]{6}",
+                "player": "[A-Z][a-z]{1,11}", "revision": "[a-f0-9]{32}-[0-9]+",
+                "request_id": "[a-f0-9]{32}"}
+    return isinstance(value, str) and re.fullmatch(patterns[key], value)
+
+
+async def ping(**options):
+    return await request("ping", timeout=options.pop("timeout", 5), **options)
+
+
+async def request(action, *, request_id=None, game_port=39999, reply_port=39998,
+                  timeout=25, **params):
+    if request_id is None:
+        request_id = uuid4().hex
+    if action not in SCHEMA or not valid("request_id", request_id):
+        raise ValueError("Invalid action or request ID")
+    keys = set(SCHEMA[action].split())
+    if action in WRITES:
+        keys.add("revision")
+    if keys != params.keys() or not all(valid(k, v) for k, v in params.items()):
+        raise ValueError(f"{action} requires valid arguments {sorted(keys)}")
     header = dict(protocol=PROTOCOL, request_id=request_id)
-    packet = dict(messageID=2, customMessage=dict(header, action="ping"))
-    expected = dict(header, action="pong")
+    packet = dict(messageID=2, customMessage=dict(header, action=action, **params))
+
+    def matches(msg):
+        if action == "ping":
+            return msg == dict(header, action="pong")
+        return (isinstance(msg, dict) and msg.get("protocol") == PROTOCOL
+                and msg.get("request_id") == request_id and msg.get("action") == action
+                and (isinstance(msg.get("error"), str) or
+                     (valid("revision", msg.get("revision")) and
+                      isinstance(msg.get("result"), dict))))
+
     done = asyncio.get_running_loop().create_future()
     clients = set()
 
@@ -31,8 +73,8 @@ async def ping(*, game_port=39999, reply_port=39998, timeout=5):
                 return
             frame = json.loads(data.decode("utf-8"))
             if (isinstance(frame, dict) and frame.get("messageID") == 4
-                    and frame.get("customMessage") == expected and not done.done()):
-                done.set_result(expected)
+                    and matches(frame.get("customMessage")) and not done.done()):
+                done.set_result(frame["customMessage"])
         except (ValueError, RecursionError, OSError):
             pass  # Ignore unrelated editor traffic without logging its contents.
         finally:
@@ -57,9 +99,23 @@ async def ping(*, game_port=39999, reply_port=39998, timeout=5):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", nargs="?", choices=SCHEMA, default="ping")
+    for name in ("deck", "card", "player", "revision", "request-id"):
+        parser.add_argument("--" + name)
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--x", type=float)
+    parser.add_argument("--z", type=float)
+    args = {k: v for k, v in vars(parser.parse_args()).items() if v is not None}
+    args.setdefault("request_id", uuid4().hex)
     try:
-        print(json.dumps(asyncio.run(ping())))
+        reply = asyncio.run(request(**args, timeout=5 if args["action"] == "ping" else 25))
+        print(json.dumps(reply))
+        if "error" in reply:
+            sys.exit(1)
+    except ValueError as exc:
+        parser.error(str(exc))
     except TimeoutError:
-        sys.exit("No matching pong in 5 seconds. Check the Global script.")
+        sys.exit(f"No matching reply for {args['request_id']}. Check snapshot before retrying.")
     except OSError as exc:
         sys.exit(f"Check TTS on 39999 and editor conflicts on 39998. {exc}")

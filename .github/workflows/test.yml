@@ -22,3 +22,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lua5.2
       - run: lua5.2 tests/global.lua
       - run: lua5.2 tests/poker.lua
+      - run: lua5.2 tests/operations.lua

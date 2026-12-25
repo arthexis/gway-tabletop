@@ -8,6 +8,9 @@ local protocol = "gway-tabletop/1"
 onExternalMessage(nil)
 onExternalMessage("invalid")
 onExternalMessage({protocol=protocol, action="shuffle", request_id=id})
+assert(#replies == 1 and replies[1].error == "disabled")
+replies = {}
+onExternalMessage({protocol=protocol, action="eval", request_id=id})
 onExternalMessage({protocol="other", action="ping", request_id=id})
 onExternalMessage({protocol=protocol, action="ping", request_id="bad"})
 onExternalMessage({protocol=protocol, action="ping", request_id=string.rep("z",32)})

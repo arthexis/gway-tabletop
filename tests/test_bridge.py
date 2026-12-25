@@ -3,7 +3,7 @@ import json
 import socket
 import unittest
 
-from bridge import HOST, LIMIT, ping
+from bridge import HOST, LIMIT, ping, request
 
 
 class Transport(unittest.IsolatedAsyncioTestCase):
@@ -76,3 +76,29 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(OSError):
                 await ping(**self.opts)
             self.assertTrue(self.inbox.empty())
+
+    async def test_typed_deal_and_receipt(self):
+        args = dict(deck="abcdef", count=2, player="White", revision="a"*32+"-1")
+        task = asyncio.create_task(request("deal", **args, **self.opts, timeout=2))
+        msg = (await asyncio.wait_for(self.inbox.get(), 1))["customMessage"]
+        self.assertEqual(msg["action"], "deal")
+        for k, v in args.items():
+            self.assertEqual(msg[k], v)
+        receipt = dict(protocol=msg["protocol"], request_id=msg["request_id"],
+                       action="deal", result={"verified": True, "active": 54},
+                       revision="a"*32+"-2")
+        for wrong in ({"action": "move"}, {"request_id": "0"*32}, {"revision": 2}, {}):
+            await self.send(json.dumps(dict(messageID=4, customMessage=receipt | wrong)).encode())
+        self.assertEqual(await task, receipt)
+
+    async def test_rejected_before_socket(self):
+        options = dict(deck="abcdef", count=1, player="White", revision="a"*32+"-1")
+        for bad in ({"count": False}, {"count": 0}, {"revision": None}, {"code": "x"},
+                    {"request_id": "abc"}, {"deck": "zzz"}, {"player": "White!"}):
+            with self.assertRaises(ValueError):
+                await request("deal", **(options | bad), **self.opts)
+        for action in ("eval", "move"):
+            with self.assertRaises(ValueError):
+                await request(action, card="123abc", x=float("nan"), z=2,
+                              revision=options["revision"], **self.opts)
+        self.assertTrue(self.inbox.empty())
