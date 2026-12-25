@@ -12,14 +12,18 @@ PROTOCOL = "gway-tabletop/1"
 LIMIT = 8192
 
 
-READS = {"poker": "", "events": "", "diagnostics": "", "order": "deck", "list": "", "inspect": "deck", "snapshot": "", "hand": "player"}
-WRITES = {"exchange": "slots", "shuffle": "deck", "cut": "deck count", "draw": "deck x z",
+READS = {"game_state": "", "game_hand": "", "poker": "", "events": "", "diagnostics": "", "order": "deck", "list": "", "inspect": "deck", "snapshot": "", "hand": "player"}
+WRITES = {"game_play": "command", "exchange": "slots", "shuffle": "deck", "cut": "deck count", "draw": "deck x z",
           "deal": "deck player count", "move": "card x z", "flip": "card",
           "collect": ""}
 SCHEMA = {"ping": "", **READS, **WRITES}
 
 
 def valid(key, value):
+    if key == "command":
+        return isinstance(value, str) and 1 <= len(value) <= 128 and re.fullmatch(
+            r"(?:draw|end|choose [1-9][0-9]?|(?:summon|gold|destroy|bury) [A-Z][A-Z0-9_]{0,11}|"
+            r"(?:challenge|power)(?: [A-Z][A-Z0-9_]{0,11})+|respond(?: [A-Z][A-Z0-9_]{0,11})*)", value)
     if key == "slots":
         return isinstance(value, str) and (value == "keep" or
             (0 < len(value) <= 5 and re.fullmatch("1?2?3?4?5?", value)))
@@ -104,7 +108,7 @@ async def request(action, *, request_id=None, game_port=39999, reply_port=39998,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("action", nargs="?", choices=SCHEMA, default="ping")
-    for name in ("deck", "card", "player", "revision", "request-id", "slots"):
+    for name in ("deck", "card", "player", "revision", "request-id", "slots", "command"):
         parser.add_argument("--" + name)
     parser.add_argument("--count", type=int)
     parser.add_argument("--x", type=float)
