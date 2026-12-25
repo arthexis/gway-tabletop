@@ -29,7 +29,11 @@ remains available as an alternative.
 The [community CardID mapping](https://steamcommunity.com/app/286160/discussions/0/3763356482606132089/)
 is provisional. Passing automated tests verifies a complete permutation, not
 the artwork rendered by your TTS build. With controls disabled and no hand
-in progress, turn one loose managed card face up outside zones and select it.
+in progress, turn one loose card from the managed copy face up outside all zones.
+Let it settle. As host, drag a selection box from empty table space around
+only that card and release. Hovering or holding it does not select it.
+Keep the selection while opening chat. Only the host receives the result
+or the first blocking reason.
 Type `!face` for the expected rank, suit and engine CardID. Check all faces
 before relying on automatic scoring. Start with KC (0), KD (5), 3C (21),
 AS (38) and 8H (41). If a face differs, record the visible face, reported
