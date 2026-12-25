@@ -118,12 +118,198 @@ local function resetControls(color)
 end
 resetControls(nil)
 
-local reads = {events="", diagnostics="", order="deck", list="", snapshot="", inspect="deck", hand="player"}
-local writes = {shuffle="deck", cut="deck count", deal="deck player count",
+local reads = {poker="", events="", diagnostics="", order="deck", list="", snapshot="", inspect="deck", hand="player"}
+local writes = {exchange="slots", shuffle="deck", cut="deck count", deal="deck player count",
     draw="deck x z", flip="card", move="card x z", collect=""}
 
 local function hex(s, n)
     return type(s) == "string" and #s == n and s:match("^[a-f0-9]+$")
+end
+
+-- Five-card draw. Larger category first, then kickers in base 15.
+local categories={"high_card","pair","two_pair","trips","straight","flush",
+                  "full_house","quads","straight_flush","five_kind"}
+local ranks={A=14,K=13,Q=12,J=11}
+local function score(counts, suited)
+    local groups, distinct, high, low={},0,0,15
+    for r=14,2,-1 do
+        local n=counts[r] or 0
+        if n>0 then
+            groups[n]=groups[n] or {}
+            table.insert(groups[n],r)
+            distinct=distinct+1
+            high,low=math.max(high,r),math.min(low,r)
+        end
+    end
+    local wheel=distinct==5 and counts[14] and counts[2] and counts[3] and counts[4] and counts[5]
+    local straight=distinct==5 and (high-low==4 or wheel)
+    local category=1
+    if groups[5] then category=10
+    elseif straight and suited then category=9
+    elseif groups[4] then category=8
+    elseif groups[3] and groups[2] then category=7
+    elseif suited and distinct==5 then category=6
+    elseif straight then category=5
+    elseif groups[3] then category=4
+    elseif groups[2] then category=#groups[2]==2 and 3 or 2 end
+    local kickers={}
+    if straight then kickers[1]=wheel and 5 or high
+    else
+        for n=5,1,-1 do
+            for _,r in ipairs(groups[n] or {}) do table.insert(kickers,r) end
+        end
+    end
+    local value=category
+    for i=1,5 do value=value*15+(kickers[i] or 0) end
+    return value,categories[category]
+end
+
+function pokerScore(ids)
+    assert(#ids==5)
+    local counts,suit,wild,seen={},nil,0,{}
+    for _,id in ipairs(ids) do
+        assert(valid[id] and not seen[id])
+        seen[id]=true
+        if id==jokers[1] or id==jokers[2] then wild=wild+1
+        else
+            local rank=id:sub(1,-2)
+            local r=ranks[rank] or tonumber(rank)
+            counts[r]=(counts[r] or 0)+1
+            if suit==nil then suit=id:sub(-1)
+            elseif suit~=id:sub(-1) then suit=false end
+        end
+    end
+    local best,label=0,nil
+    local function substitute(left,minimum)
+        if left==0 then
+            local value,name=score(counts,suit)
+            if value>best then best,label=value,name end
+            return
+        end
+        for r=minimum,14 do
+            counts[r]=(counts[r] or 0)+1
+            substitute(left-1,r)
+            counts[r]=counts[r]-1
+            if counts[r]==0 then counts[r]=nil end
+        end
+    end
+    substitute(wild,2)
+    return best,label
+end
+
+local duel
+local function slots(text)
+    if text=="keep" then return true end
+    return type(text)=="string" and #text<=5 and text:match("^[1-5]+$")
+        and not text:match("(%d)%1") and text:match("^1?2?3?4?5?$")
+end
+
+local function seatCards(s,color)
+    local ids=s.hands[color]
+    if not ids or #ids~=5 then return end
+    table.sort(ids)
+    for _,id in ipairs(ids) do
+        if s.cards[id].group.deck then return end
+    end
+    return ids
+end
+
+-- Ignore hand positions and discard pile stacking. Check identities and stock order.
+local function fingerprint(s)
+    local stock=s.groups[duel.deck]
+    local human,bot=seatCards(s,duel.human),seatCards(s,"Blue")
+    if not stock or stock.owner or not stock.down or not human or not bot
+        or s.active~=duel.size or Player.Blue.seated then return end
+    for id in pairs(duel.out) do
+        local g=s.cards[id].group
+        if g.owner or g.reserve or not g.down or g==stock then return end
+    end
+    if stock.n+10+duel.discarded~=s.active then return end
+    return stock.order.."|"..table.concat(human,",").."|"..table.concat(bot,",")
+end
+
+local function duelView(s)
+    if not duel then return {phase="idle"} end
+    if not duel.key or fingerprint(s)~=duel.key then return nil,"check_table" end
+    local result={phase=duel.phase,active=duel.size}
+    if duel.phase=="assistant" then result.assistant=s.hands.Blue end
+    if duel.phase=="showdown" then
+        result.human,result.assistant=s.hands[duel.human],s.hands.Blue
+        local a,h
+        a,result.assistant_rank=pokerScore(result.assistant)
+        h,result.human_rank=pokerScore(result.human)
+        result.winner=a==h and "tie" or (a>h and "assistant" or "human")
+    end
+    return result
+end
+
+local function ready(s,phase)
+    local key=fingerprint(s)
+    if not key then return false end
+    duel.key,duel.phase=key,phase
+    if phase=="human" then
+        local labels={}
+        for i,id in ipairs(s.hands[duel.human]) do labels[i]=i.."="..id end
+        printToColor(table.concat(labels,"  ").." | !draw 13 or !draw keep",duel.human)
+    elseif phase=="assistant" then
+        printToColor("ChatGPT to draw",duel.human)
+    else
+        local r=duelView(s)
+        printToAll("Human: "..table.concat(r.human," ").." ("..r.human_rank..") | ChatGPT: "
+            ..table.concat(r.assistant," ").." ("..r.assistant_rank..") | "..r.winner)
+    end
+    return true
+end
+
+local function openDuel(s)
+    local stock=s.cards.AS.group
+    if playing or host~="White" or not s.hands.White or not s.hands.Blue
+        or Player.Blue.seated or stock.n~=s.active or stock.owner or not stock.down then
+        return nil,"check_table"
+    end
+    playing=true
+    view="player"
+    duel={human=host,deck=stock.guid,size=s.active,out={},discarded=0,phase="dealing"}
+    stock.obj.shuffle()
+    return function(now)
+        local deck=now.groups[stock.guid]
+        if not deck or deck.order==stock.order then return false end
+        deck.obj.deal(5,"White")
+        return function(nextState)
+            if not seatCards(nextState,"White") then return false end
+            nextState.groups[stock.guid].obj.deal(5,"Blue")
+            return function(final) return ready(final,"human") end
+        end
+    end
+end
+
+local function exchange(s,actor,choice)
+    if not duel or duel.phase~=actor or not duel.key or fingerprint(s)~=duel.key
+        or not slots(choice) then return nil,"check_table" end
+    local color=actor=="human" and duel.human or "Blue"
+    local phase=actor=="human" and "assistant" or "showdown"
+    if choice=="keep" then return ready(s,phase) end
+    local ids=s.hands[color]
+    local p=s.groups[duel.deck].p
+    duel.key=nil
+    local function discard(now,i)
+        if i>#choice then
+            now.groups[duel.deck].obj.deal(#choice,color)
+            return function(final) return ready(final,phase) end
+        end
+        local id=ids[tonumber(choice:sub(i,i))]
+        local obj=now.cards[id].object
+        duel.out[id]=true
+        duel.discarded=duel.discarded+1
+        obj.setRotation({0,180,180})
+        obj.setPosition({p.x-6,p.y+2,p.z})
+        return function(nextState)
+            local g=nextState.cards[id].group
+            if g.owner or not g.down then return false end
+            return discard(nextState,i+1)
+        end
+    end
+    return discard(s,1)
 end
 
 local function signature(q)
@@ -136,6 +322,8 @@ local function signature(q)
         local v = q[key]
         if key == "deck" or key == "card" then
             if not hex(v,6) then return end
+        elseif key=="slots" then
+            if not slots(v) then return end
         elseif key == "player" then
             if type(v) ~= "string" or #v > 12 or not v:match("^%u%l+$") then return end
         elseif key == "revision" then
@@ -281,6 +469,7 @@ local function summary(s)
 end
 
 local function read(q,s)
+    if q.action=="poker" then return duelView(s) end
     if q.action=="events" then
         local page={}
         for i,e in ipairs(events) do page[i]={seq=e.seq,kind=e.kind} end
@@ -313,6 +502,9 @@ end
 -- Start a native operation once. Poll only its postcondition, never replay it.
 local function start(q,s)
     local a = q.action
+    if a=="openDuel" then return openDuel(s) end
+    if a=="humanDraw" then return exchange(s,"human",q.slots) end
+    if a=="exchange" then return exchange(s,"assistant",q.slots) end
     if a == "collect" then
         local function join(now)
             local first, second
@@ -459,6 +651,9 @@ function onExternalMessage(q)
                              result=result,error=err,revision=rev})
     end
     if not host or not Player[host].host then return reply(nil,"disabled") end
+    if duel and q.action~="poker" and q.action~="exchange" then
+        return reply(nil,"forbidden")
+    end
     local sig = signature(q)
     if not sig then return reply(nil,"invalid_arguments") end
     local old = receipts[q.request_id]
@@ -479,13 +674,46 @@ function onExternalMessage(q)
     execute(q,sig,state,reply)
 end
 
+local function localPlay(action,color,choice)
+    if busy or host~=color or not Player[color].host then return end
+    local s,err=scan()
+    if not s then return printToColor(err,color) end
+    local q={action=action,slots=choice,request_id="local-"..serial}
+    execute(q,action,s,function(_,failure)
+        if failure then printToColor(failure,color)
+        elseif action=="collect" then
+            duel,playing=nil,false
+            resetControls(color)
+            printToColor("Collected. Player view restored.",color)
+        end
+    end)
+end
+
+function onChat(message,sender)
+    if message:sub(1,5)~="!draw" then return true end
+    local choice=message:match("^!draw (%S+)$")
+    if duel and duel.phase=="human" and slots(choice) then
+        localPlay("humanDraw",sender.color,choice)
+    end
+    return false
+end
+
 function onSave()
+    if duel then return "interrupted" end
     return playing and "playing" or "setup"
 end
 
 function onLoad(saved)
     busy=false
-    playing = saved == "playing"
+    duel = nil
+    if saved=="interrupted" then duel={phase="interrupted"} end
+    playing = saved == "playing" or duel~=nil
+    addContextMenuItem("Poker: play ChatGPT",function(color)
+        if not duel then localPlay("openDuel",color) end
+    end)
+    addContextMenuItem("Poker: collect or abort",function(color)
+        if duel then localPlay("collect",color) end
+    end)
     resetControls(nil)
     addContextMenuItem("Poker: toggle local bridge", function(color)
         if busy or not Player[color].host then return end
@@ -494,7 +722,7 @@ function onLoad(saved)
     end)
     local function mode(name)
         addContextMenuItem("Poker: view " .. name, function(color)
-            if busy or host~=color or not Player[color].host then return end
+            if duel or busy or host~=color or not Player[color].host then return end
             view=name
             printToColor("Local bridge view: " .. name,color)
         end)
@@ -529,7 +757,7 @@ function onLoad(saved)
         printToColor("Poker: hand started", color)
     end)
     addContextMenuItem("Poker: end hand", function(color)
-        if not Player[color].host or busy then return end
+        if duel or not Player[color].host or busy then return end
         local cards, err = setup()
         if not cards then return printToColor(err, color) end
         playing = false

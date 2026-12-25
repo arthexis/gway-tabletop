@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 15)
+        self.assertEqual(len(catalog["tools"]), 17)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)
@@ -104,6 +104,34 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await mcp.invoke(name, {"view": "developer"}))["error"],
                                  "invalid_arguments")
             call.assert_not_called()
+
+    async def test_duel_private_projection(self):
+        bot = ["AS", "KH", "2H", "10C", "JOKER_RED"]
+        human = ["3C", "4S", "5H", "6C", "7H"]
+        state = dict(active=54, human=human, assistant=bot, phase="human",
+                     winner="human", human_rank="straight", assistant_rank="pair")
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            call.return_value = dict(revision=REV, result=state)
+            view = await mcp.invoke("poker_state", {})
+            self.assertEqual(view["result"], {"phase": "human", "active": 54})
+            state["phase"] = "assistant"
+            view = await mcp.invoke("poker_state", {})
+            self.assertEqual(view["result"], dict(phase="assistant", active=54, assistant=bot))
+            state["phase"] = "showdown"
+            self.assertEqual((await mcp.invoke("poker_state", {}))["result"], state)
+            state["active"] = 52
+            self.assertEqual((await mcp.invoke("poker_state", {}))["error"], "provider_unavailable")
+            call.reset_mock()
+            args = dict(revision=REV, request_id=RID)
+            for slots in ("", "55", "32", "0", 1, "AS", "keep "):
+                self.assertEqual((await mcp.invoke("poker_exchange", dict(args, slots=slots)))["error"],
+                                 "invalid_arguments")
+            call.assert_not_called()
+            call.return_value = dict(revision=REV, result=dict(active=54, verified=True, human=human))
+            for slots in ("keep", "135", "12345"):
+                receipt = await mcp.invoke("poker_exchange", dict(args, slots=slots))
+                self.assertEqual(receipt["result"], dict(active=54, verified=True))
+                call.assert_awaited_with("exchange", timeout=6, slots=slots, **args)
 
     async def test_real_loopback(self):
         async def fake(reader, writer):

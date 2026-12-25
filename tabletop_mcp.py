@@ -12,6 +12,8 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "poker_state": ("poker", "Read the draw phase. Assistant cards only on its turn, both hands at showdown."),
+    "poker_exchange": ("exchange", "Discard once by ascending 1-based positions, e.g. 135 or keep. Never disclose choices before showdown."),
     "events": ("events", "Last 32 reconciled changes. Refresh snapshot after gaps or epoch changes."),
     "diagnostics": ("diagnostics", "Developer view only. Return counts without private identifiers."),
     "status": ("ping", "Check TTS Global ping without changing the table."),
@@ -30,6 +32,7 @@ TOOLS = {
 }
 PUBLIC = {"events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
+    "slots": {"type": "string", "minLength": 1, "pattern": "^(keep|1?2?3?4?5?)$"},
     "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "player": {"type": "string", "pattern": "^[A-Z][a-z]{1,11}$"},
@@ -96,6 +99,31 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name == "poker_state":
+        phase = data["phase"]
+        require(phase in ("idle", "human", "assistant", "showdown"))
+        result = {"phase": phase}
+        if phase == "idle":
+            return result
+        require(count(data["active"]) in (52, 54))
+        result["active"] = data["active"]
+        seen = set()
+        for seat in (("assistant", "human") if phase == "showdown" else
+                     ("assistant",) if phase == "assistant" else ()):
+            ids = data[seat]
+            require(type(ids) is list and len(ids) == 5)
+            result[seat] = [card(x) for x in ids]
+            for key in result[seat]:
+                require(key not in seen and (data["active"] == 54 or not key.startswith("JOKER")))
+                seen.add(key)
+        if phase == "showdown":
+            require(data["winner"] in ("human", "assistant", "tie"))
+            result["winner"] = data["winner"]
+            for k in ("human_rank", "assistant_rank"):
+                require(data[k] in ("high_card", "pair", "two_pair", "trips", "straight",
+                                    "flush", "full_house", "quads", "straight_flush", "five_kind"))
+                result[k] = data[k]
+        return result
     if name == "events":
         rows = data["entries"]
         require(type(rows) is list and 1 <= len(rows) <= 32 and type(data["truncated"]) is bool)

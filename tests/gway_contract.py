@@ -26,19 +26,19 @@ class Integration(unittest.TestCase):
         scopes = classify_source_catalog(reg, tools)
         self.assertEqual({t["name"] for t in scopes["read"]},
                          {"events", "status", "snapshot", "deck_list", "deck_inspect"})
-        self.assertEqual(len(scopes["execute_required"]), 10)
+        self.assertEqual(len(scopes["execute_required"]), 12)
         node = "test-host"
         source = dict(provider="tabletop", node=node, revision=reg.revision,
                       status="available", tools=tools, supports_provider_read=True)
         catalog, routes = catalog_from_nodes([], {node: dict(node=node, providers=[source])})
         public, index = canonical_catalog([], catalog, routes, legacy_aliases=False)
-        self.assertEqual(len(public), 15)
+        self.assertEqual(len(public), 17)
         for tool in public:
             self.assertTrue(tool["name"].startswith("tabletop__"))
             self.assertIn("node", tool["inputSchema"]["properties"])
         def invoke(node, request, trusted_scope):
             return request
-        for name in ("diagnostics", "hand_inspect", "deck_order", "deck_deal"):
+        for name in ("poker_state", "poker_exchange", "diagnostics", "hand_inspect", "deck_order", "deck_deal"):
             with self.assertRaises(PermissionError):
                 route_provider_call(index, "tabletop__"+name, {"node": node},
                                     authorized_scope="read", invoke=invoke)
