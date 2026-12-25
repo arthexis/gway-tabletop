@@ -689,7 +689,142 @@ local function localPlay(action,color,choice)
     end)
 end
 
+-- Native index hypothesis and visual verification procedure are in README.
+-- Never infer rank from stack position, nickname, or transient GUID.
+local native = {
+    [0]="KC","QC","JC","AC","10C","KD","QD","JD","AD","10D",
+    "9C","8C","7C","6C","5C","9D","8D","7D","6D","5D",
+    "4C","3C","2C","3D","2D","4D","5S","4S","3S","2S",
+    "KH","QH","JH","AH","10H","KS","QS","JS","AS","10S",
+    "9H","8H","7H","6H","5H","9S","8S","7S","6S","4H","3H","2H"
+}
+
+local function plain(data)
+    return type(data)=="table" and (not data.CustomDeck or next(data.CustomDeck)==nil)
+        and (data.LuaScript or "")=="" and (data.GMNotes or "")==""
+        and (not data.States or next(data.States)==nil)
+end
+
+local function nativeCopy(source)
+    local data=source.getData()
+    local n=source.getQuantity()
+    if not plain(data) or data.Name~="Deck" or (n~=52 and n~=54)
+        or type(data.ContainedObjects)~="table" or #data.ContainedObjects~=n
+        or type(data.DeckIDs)~="table" or #data.DeckIDs~=n then return end
+
+    -- Build clean native records. No copied GUIDs, scripts, labels or URLs.
+    local copy={Name="Deck",Transform=data.Transform,Nickname="GWay Native Poker",
+                DeckIDs={},ContainedObjects={}}
+    local used, wild={},0
+    local function append(number,id,transform)
+        if not valid[id] or used[id] then return false end
+        used[id]=true
+        table.insert(copy.DeckIDs,number)
+        table.insert(copy.ContainedObjects,{Name="Card",CardID=number,
+            Transform=transform,GMNotes="gway:poker:"..id})
+        return true
+    end
+    for i,c in ipairs(data.ContainedObjects) do
+        if not plain(c) or c.Name~="Card" or data.DeckIDs[i]~=c.CardID then return end
+        local id=native[c.CardID]
+        if c.CardID==52 or c.CardID==53 then
+            wild=wild+1
+            if c.CardID==53 then id=jokers[2]
+            elseif used[jokers[1]] then id=jokers[2]
+            else id=jokers[1] end
+        end
+        if not append(c.CardID,id,c.Transform) then return end
+    end
+    if n==52 and wild==0 then
+        -- Some stock decks have only one joker graphic. Identity lives in GM Notes.
+        for _,id in ipairs(jokers) do append(52,id,data.ContainedObjects[1].Transform) end
+    end
+    for id in pairs(valid) do if not used[id] then return end end
+    return copy
+end
+
+local function hasManagedSet()
+    local function marked(notes) return (notes or ""):match("^gway:poker:") end
+    for _,o in ipairs(getObjects()) do
+        if o.type=="Card" and marked(o.getGMNotes()) then return true end
+        if o.type=="Deck" then
+            for _,item in ipairs(o.getObjects()) do
+                if marked(item.gm_notes) then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function adoptNative(color)
+    if not Player[color].host or busy or playing or duel then return end
+    local selection=Player[color].getSelectedObjects()
+    local source=selection[1]
+    if #selection~=1 or source.type~="Deck" or source.held_by_color or source.spawning
+        or not source.resting then
+        return printToColor("Select one resting native poker deck",color)
+    end
+    if hasManagedSet() then return printToColor("Managed cards already present",color) end
+    local ok,data=pcall(nativeCopy,source)
+    if not ok or not data then return printToColor("Unsupported native deck",color) end
+    local p=source.getPosition()
+    local target={x=p.x+8,y=p.y+2,z=p.z}
+    for _,o in ipairs(getObjects()) do
+        local pos=o.getPosition()
+        if math.abs(pos.x-target.x)<3 and math.abs(pos.z-target.z)<4 then
+            return printToColor("Clear space to the right of the source",color)
+        end
+    end
+    resetControls(nil)
+    busy=true
+    local session,completed=generation,false
+    local function finish(text)
+        if completed or session~=generation or not busy then return end
+        completed=true
+        busy=false
+        printToColor(text,color)
+    end
+    local function verify(deck)
+        if completed or session~=generation or not busy then return end
+        local success,cards=pcall(setup)
+        if success and cards and cards.AS.object==deck and deck.getQuantity()==54 then
+            finish("GWay Native Poker: 54 cards. Check faces before enabling the bridge.")
+        else
+            finish("Check the spawned deck. Source unchanged.")
+        end
+    end
+    local spawning=pcall(spawnObjectData,{data=data,position=target,
+        rotation={0,180,180},callback_function=function(deck)
+            Wait.frames(function() verify(deck) end,3)
+        end})
+    if not spawning then return finish("Native spawn failed. Check table.") end
+    Wait.time(function()
+        if session==generation and busy then finish("Native spawn timed out. Check table.") end
+    end,10)
+end
+
+local function checkFace(color)
+    if not Player[color].host or busy or playing or duel or host then return end
+    local selected=Player[color].getSelectedObjects()
+    local card=selected[1]
+    if #selected~=1 or card.type~="Card" or card.is_face_down or not card.resting
+        or #card.getZones()>0 then return end
+    for _,seat in ipairs(Player.getAvailableColors()) do
+        for i=1,Player[seat].getHandCount() do
+            for _,held in ipairs(Player[seat].getHandObjects(i)) do
+                if held==card then return end
+            end
+        end
+    end
+    local id=card.getGMNotes():match("^gway:poker:(.+)$")
+    if valid[id] then
+        printToColor("Expected: "..id.." | CardID "..tostring(card.getData().CardID),color)
+    end
+end
+
 function onChat(message,sender)
+    if message=="!adopt" then adoptNative(sender.color) return false end
+    if message=="!face" then checkFace(sender.color) return false end
     if message:sub(1,5)~="!draw" then return true end
     local choice=message:match("^!draw (%S+)$")
     if duel and duel.phase=="human" and slots(choice) then
@@ -708,6 +843,7 @@ function onLoad(saved)
     duel = nil
     if saved=="interrupted" then duel={phase="interrupted"} end
     playing = saved == "playing" or duel~=nil
+    addContextMenuItem("Poker: adopt native copy",adoptNative)
     addContextMenuItem("Poker: play ChatGPT",function(color)
         if not duel then localPlay("openDuel",color) end
     end)

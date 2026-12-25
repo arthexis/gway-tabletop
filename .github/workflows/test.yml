@@ -24,6 +24,7 @@ jobs:
       - run: lua5.2 tests/poker.lua
       - run: lua5.2 tests/operations.lua
       - run: lua5.2 tests/ranking.lua
+      - run: lua5.2 tests/native.lua
   federation:
     runs-on: ubuntu-latest
     steps:
