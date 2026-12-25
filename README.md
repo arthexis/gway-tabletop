@@ -432,3 +432,29 @@ Artist identities, individual effects, bonus triggers and seasonal abilities
 are not assigned. Effect is displayed as a budget only. Gold is tracked
 without a spending rule. P6 tests gameplay infrastructure and replay, not
 final card balance.
+
+## El Tomo del Poder
+
+Use a dedicated copy of the adopted save with no active hand or bridge. Keep
+the original. Replace Global in the copy with [Tomo.lua](lua/Tomo.lua) and
+use Save & Play. This standalone mode has no Poker, Masters or MCP handler.
+
+1. Place 2–5 loose managed cards flat outside zones, exactly one face down.
+   Make a connected chain of touching edges or overlaps. Use a common heading
+   with optional quarter turns (+90°). The contact test uses rotated collider
+   rectangles, height and a 0.02 unit tolerance at creation.
+2. Drag a box from empty space around those cards. As host, right-click the
+   table and choose **Nuevo Amarre**. Check the private chat for Poder.
+3. Right-click a member for **Consultar Poder**, **Cruzar carta** (+90° once,
+   leave one aligned), **Alinear amarre** (all at once) or **Mover amarre**.
+   For a move, ping empty table space with Tab at the destination of that
+   member. Leave room for the entire group outside zones. Cancel with
+   `!cancelar`. This translates locked cards together without pickup or snapping.
+4. **Desarmar amarre** releases the cards and restores grid, snap and hand
+   settings. Use before changing membership or flipping. Recheck after reload.
+   Invalid manual changes block actions until corrected or released.
+
+♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
+and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
+number cards count their rank and jokers count zero. A Misterio contributes
+nothing and only displays as Misterio. Physical Windows checks remain pending.
