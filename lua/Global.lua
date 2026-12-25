@@ -105,14 +105,20 @@ end
 
 
 -- Local test controls. Always opt in again after loading a save.
-local host, epoch, lastState, serial, receipts, history, reveal
+local host, epoch, lastState, serial, receipts, history, view
+local events, handles, generation, scheduled, pending, lastHandles
 local function resetControls(color)
     host, epoch, lastState, serial, receipts, history = color, nil, nil, 0, {}, {}
-    reveal = false
+    view = "player"
+    events, handles, generation, scheduled, pending, lastHandles = {}, {}, {}, false, nil, {}
+    if color then
+        epoch = ""
+        for i=1,4 do epoch=epoch .. string.format("%08x", math.random(1,99999999)) end
+    end
 end
 resetControls(nil)
 
-local reads = {list="", snapshot="", inspect="deck", hand="player"}
+local reads = {events="", diagnostics="", order="deck", list="", snapshot="", inspect="deck", hand="player"}
 local writes = {shuffle="deck", cut="deck count", deal="deck player count",
     draw="deck x z", flip="card", move="card x z", collect=""}
 
@@ -191,7 +197,12 @@ local function scan()
             elseif g.deck then
                 state.piles[guid] = g.n
             else
-                state.loose[guid] = g.down and "hidden" or g.order
+                local hidden = g.down ~= false
+                for _,zone in ipairs(g.obj.getZones()) do
+                    if zone.type ~= "Scripting" then hidden=true end
+                end
+                state.loose[guid] = hidden and "hidden" or g.order
+                table.insert(parts, guid .. ":" .. tostring(hidden))
             end
         end
         table.insert(parts, string.format("%s:%s:%s:%s:%s:%.2f:%.2f",guid,g.order,
@@ -203,31 +214,95 @@ local function scan()
     return state
 end
 
-local function revision(state)
-    if lastState ~= state.key then
+-- Only fixed categories and sequence numbers ever enter the public history.
+local function revision(state, kind)
+    if kind or lastState ~= state.key then
         serial, lastState = serial+1, state.key
+        local label = kind or (serial==1 and "sync" or pending or "reconcile")
+        table.insert(events, {seq=serial, kind=label})
+        if #events>32 then table.remove(events,1) end
+        lastHandles, handles = handles, {}
+        for guid in pairs(state.loose) do
+            local token
+            repeat
+                token=string.format("%06x",math.random(0,16777215))
+            until not handles[token] and not lastHandles[token] and not state.groups[token]
+            handles[token]=guid
+        end
     end
+    pending=nil
     return epoch .. "-" .. serial
+end
+
+-- Debounce bursts from the physics engine. Never keep a background poll alive.
+local function changed(kind)
+    if not host or busy then return end
+    pending = pending and "reconcile" or kind
+    if scheduled then return end
+    scheduled=true
+    local session=generation
+    local function settle(remaining)
+        if session~=generation then return end
+        if busy or not pending then scheduled=false return end
+        local ok,state=pcall(scan)
+        if ok and state then
+            revision(state)
+        elseif remaining>0 then
+            Wait.frames(function() settle(remaining-1) end, 6)
+            return
+        else
+            lastState=nil
+        end
+        scheduled=false
+    end
+    Wait.frames(function() settle(8) end, 3)
+end
+
+function onObjectDrop() changed("drop") end
+function onObjectRandomize() changed("randomize") end
+function onObjectEnterContainer() changed("group") end
+function onObjectLeaveContainer() changed("split") end
+function onObjectEnterZone() changed("zone") end
+function onObjectLeaveZone() changed("zone") end
+function onObjectDestroy() changed("reconcile") end
+function onObjectSpawn() changed("reconcile") end
+
+local function publicCards(s)
+    local visible={}
+    for token,guid in pairs(handles) do visible[token]=s.loose[guid] end
+    return visible
 end
 
 local function summary(s)
     local counts = {}
     for color,ids in pairs(s.hands) do if #ids > 0 then counts[color]=#ids end end
-    return {active=s.active, reserve=54-s.active, decks=s.piles, cards=s.loose,
+    return {active=s.active, reserve=54-s.active, decks=s.piles, cards=publicCards(s),
             hands=counts, playing=playing}
 end
 
 local function read(q,s)
+    if q.action=="events" then
+        local page={}
+        for i,e in ipairs(events) do page[i]={seq=e.seq,kind=e.kind} end
+        return {entries=page, truncated=serial>#page}
+    end
+    if q.action=="diagnostics" then
+        if view~="developer" then return nil,"forbidden" end
+        return {active=s.active, retained=#history, sequence=serial}
+    end
     if q.action == "snapshot" then return summary(s) end
     if q.action == "list" then return {decks=s.piles} end
     if q.action == "hand" then
-        if q.player ~= host or not s.hands[host] then return nil,"forbidden" end
-        return {cards=s.hands[host], count=#s.hands[host]}
+        if (view=="player" and q.player ~= host) or not s.hands[q.player] then return nil,"forbidden" end
+        return {cards=s.hands[q.player], count=#s.hands[q.player]}
     end
     local g = s.groups[q.deck]
     if not g or not g.deck or g.owner then return nil,"unknown_deck" end
     local result = {count=g.n, face_down=g.down}
-    if reveal then result.order=g.ids end
+    if q.action=="order" then
+        if view=="player" then return nil,"order_disabled" end
+        result.order=g.ids
+    end
     return result
 end
 
@@ -259,7 +334,7 @@ local function start(q,s)
         end
         return join(s)
     end
-    local g = s.groups[q.deck or q.card]
+    local g = s.groups[q.deck or handles[q.card]]
     if not g or g.owner or g.reserve or g.deck ~= (q.deck ~= nil) then
         return nil,"unknown_target"
     end
@@ -325,18 +400,23 @@ local function start(q,s)
     end
 end
 
+function onPlayerChangeColor()
+    if host and not Player[host].host then
+        resetControls(nil)
+        busy=false
+    end
+end
+
 local function execute(q, sig, initial, reply)
     busy = true
-    local finished = false
+    local finished, session = false, generation
     local function finish(err, state)
-        if finished then return end
+        if finished or session~=generation then return end
         finished, busy = true, false
         if err then lastState = nil end
         local result, rev
         if state then
-            serial = serial+1
-            lastState = state.key
-            rev = revision(state)
+            rev = revision(state,"operation")
             result = {active=state.active, verified=true}
         end
         receipts[q.request_id] = {sig=sig, result=result, rev=rev, err=err}
@@ -351,7 +431,7 @@ local function execute(q, sig, initial, reply)
     Wait.time(function() finish("timeout_check_table") end,20)
     local previous
     local function verify()
-        if finished then return end
+        if finished or session~=generation then return end
         local scanned, now = pcall(scan)
         if not scanned then return finish("check_table") end
         if not host or not Player[host].host then return finish("disabled") end
@@ -389,11 +469,7 @@ function onExternalMessage(q)
     if busy then return reply(nil,"busy") end
     local ok, state, err = pcall(scan)
     if not ok then return reply(nil,"check_table") end
-    if not state then return reply(nil,err) end
-    if not epoch then
-        if writes[q.action] then return reply(nil,"stale_revision") end
-        epoch=string.format("%08x", math.random(1, 99999999)) .. q.request_id:sub(9)
-    end
+    if not state then lastState=nil return reply(nil,err) end
     local rev=revision(state)
     if reads[q.action] then
         local result, failure=read(q,state)
@@ -408,6 +484,7 @@ function onSave()
 end
 
 function onLoad(saved)
+    busy=false
     playing = saved == "playing"
     resetControls(nil)
     addContextMenuItem("Poker: toggle local bridge", function(color)
@@ -415,15 +492,26 @@ function onLoad(saved)
         if host then resetControls(nil) else resetControls(color) end
         printToColor(host and "Local bridge enabled" or "Local bridge disabled",color)
     end)
-    addContextMenuItem("Poker: toggle deck order", function(color)
+    local function mode(name)
+        addContextMenuItem("Poker: view " .. name, function(color)
+            if busy or host~=color or not Player[color].host then return end
+            view=name
+            printToColor("Local bridge view: " .. name,color)
+        end)
+    end
+    mode("player")
+    mode("referee")
+    mode("developer")
+    addContextMenuItem("Poker: resync",function(color)
         if busy or host~=color or not Player[color].host then return end
-        reveal = not reveal
-        printToColor(reveal and "Deck order visible to local bridge" or "Deck order hidden",color)
+        lastState=nil
+        changed("sync")
     end)
     local function option(title, include)
         addContextMenuItem(title, function(color)
             if not Player[color].host then return end
             configurePoker(include, function(err)
+                changed("setup")
                 printToColor(err or title, color)
             end)
         end)
@@ -437,6 +525,7 @@ function onLoad(saved)
             return printToColor(err or "check_table", color)
         end
         playing = true
+        changed("setup")
         printToColor("Poker: hand started", color)
     end)
     addContextMenuItem("Poker: end hand", function(color)
@@ -444,6 +533,7 @@ function onLoad(saved)
         local cards, err = setup()
         if not cards then return printToColor(err, color) end
         playing = false
+        changed("setup")
         printToColor("Poker: setup", color)
     end)
 end
