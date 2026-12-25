@@ -3,6 +3,47 @@
 Local Python and Lua bridge for Tabletop Simulator and GWay MCP.
 [Roadmap and acceptance criteria](https://github.com/arthexis/gway-tabletop/issues/1).
 
+## P5.1 · Use the built-in poker deck (experimental)
+
+No Python, image downloads or custom textures are needed to create this
+deck. Install [Global.lua](lua/Global.lua) as described below. Use a blank
+solo save with the bridge disabled. The existing [custom deck generator](#p1-local-poker-deck)
+remains available as an alternative.
+
+1. Place a standard built-in 52- or 54-card poker deck eight units left
+   of the table center. Leave the center and right side clear.
+2. Select just that deck without holding it. Type `!adopt` in TTS chat as
+   host. Alternatively choose **Poker: adopt native copy** in the table
+   menu with the source still selected.
+3. A face-down **GWay Native Poker** copy appears eight units to the right.
+   The original remains unmodified and unmanaged. Put it away before play.
+   Only one managed set is supported per save. Do not combine both decks.
+4. Check the copy as described below, regroup all cards, then choose
+   **Poker: 52 cards** to park the jokers or **Poker: 54 cards** to restore
+   them. Save and reload before enabling the bridge.
+5. For MCP use, run the Python provider as usual. Adoption is host-local.
+   It resets bridge access and does not add any remote spawn tool.
+
+### Native identity check on Windows
+
+The [community CardID mapping](https://steamcommunity.com/app/286160/discussions/0/3763356482606132089/)
+is provisional. Passing automated tests verifies a complete permutation, not
+the artwork rendered by your TTS build. With controls disabled and no hand
+in progress, turn one loose managed card face up outside zones and select it.
+Type `!face` for the expected rank, suit and engine CardID. Check all faces
+before relying on automatic scoring. Start with KC (0), KD (5), 3C (21),
+AS (38) and 8H (41). If a face differs, record the visible face, reported
+ID and game version. Use the custom deck until the mapping is corrected.
+
+A 52-card source gets two copies of native joker 52. The two jokers may
+look identical. JOKER_RED and JOKER_BLACK are logical game identities.
+Existing joker IDs 52 and 53 are preserved on a compatible 54-card source.
+Both jokers must match the rest of the deck from the back. Check that
+52 → 54 → 52 preserves counts and that adoption cannot repeat on reload.
+Unsupported layouts, duplicate suited IDs, scripts, existing GM Notes and
+custom sheets are rejected. The copy contains only standard native card
+records with game identities. No source object is deleted.
+
 ## P0 probe
 
 On the Windows host with Python 3.11 or newer, open a dedicated blank test save
@@ -65,7 +106,7 @@ card is silently regenerated. External controls start disabled.
 ## Automated checks
 
 With Pillow installed, run `python -m unittest discover -s tests -v`,
-`lua tests/global.lua`, `lua tests/poker.lua`, `lua tests/operations.lua` and `lua tests/ranking.lua` from the repository root.
+`lua tests/global.lua`, `lua tests/poker.lua`, `lua tests/operations.lua`, `lua tests/ranking.lua` and `lua tests/native.lua` from the repository root.
 These use a simulated TCP peer and Lua test doubles for the game engine.
 
 ## P2 local operations
