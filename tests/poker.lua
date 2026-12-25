@@ -55,6 +55,7 @@ local function drain()
     while #frames > 0 do table.remove(frames,1)() end
     while #timers > 0 do table.remove(timers,1)() end
 end
+if OPERATIONS_TEST then return {expire=function() table.remove(timers,1)() end,scene=scene,menu=menu,deck=deck,ids=ids,pile=pile,loose=loose,drain=drain,frames=frames} end
 local function check(include, expected)
     local called=0
     configurePoker(include,function(err)
