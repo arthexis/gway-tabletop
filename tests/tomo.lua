@@ -662,7 +662,7 @@ do
     for i=1,4 do
         scene={}
         onLoad("")
-        for j=1,i do card("2H",2*j) end
+        for j=1,i do card((j+1).."H",2*j) end
         local root=card("KD",0,true)
         topDraw(root)
         onObjectPickUp("White",root)
@@ -671,7 +671,7 @@ do
         assert(#chat==before)
         drain()
         before=before+1
-        assert(root.locked and root.is_face_down and #chat==before and chat[before]=="Rafael: Jalar la Palanca")
+        assert(root.locked and root.is_face_down and #chat==before and chat[before]=="Rafael: Jalar la Palanca",i.." "..tostring(msg).." "..#chat)
         onLoad(onSave())
         drain()
         assert(#chat==before)
