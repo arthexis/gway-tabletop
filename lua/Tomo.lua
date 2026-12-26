@@ -3,6 +3,8 @@ local suits={S="Daga",C="Hilo",H="Copa",D="Velo"}
 local ranks={A=1,J=10,Q=10,K=10}
 for i=2,10 do ranks[tostring(i)]=i end
 local groups,owner,pending={},{},nil
+local serial=0
+local syncPawns,release
 
 local function identity(notes)
     local id=(notes or ""):match("^gway:poker:(.+)$")
@@ -265,7 +267,18 @@ function onObjectEnterZone(_,o)
         if not o.isDestroyed() and not stacked[o.getGUID()] then reconcile(o) end
     end,2) end
 end
-function onObjectDestroy(o) origins[o]=nil shown[o]=nil if pen and pen.card==o then pen=nil end end
+function onObjectDestroy(o)
+    origins[o],shown[o]=nil,nil
+    if pen and pen.card==o then pen=nil end
+    if o.type~="Card" then return end
+    local guid=o.getGUID()
+    local old=owner[guid]
+    Wait.frames(function()
+        if getObjectFromGUID(guid) then return end
+        if old and owner[guid]==old then release(old) end
+        syncPawns()
+    end,1)
+end
 
 local releaseExposed
 function onUpdate()
@@ -279,6 +292,7 @@ function onUpdate()
         if o.type=="Card" and not stacked[o.getGUID()] then reconcile(o) end
     end
     for i=#groups,1,-1 do releaseExposed(groups[i]) end
+    syncPawns()
     if not next(ink) then return end
     local seen=inventory()
     for id,lines in pairs(ink) do
@@ -408,26 +422,102 @@ local function pawnFor(g)
     if o and o.type=="Figurine" and o.getGMNotes()==stamp(g) then return o end
 end
 
+local function pawnOwner(o)
+    if o.type~="Figurine" then return end
+    for _,g in ipairs(groups) do if pawnFor(g)==o then return g end end
+end
+
+local function controls(g,color)
+    local p=color and Player[color]
+    return p and p.seated and color==g.creator and (not g.creator_id or g.creator_id==p.steam_id)
+end
+
+local function targetCard(g)
+    if g.target_type=="Amarre" then
+        for _,other in ipairs(groups) do
+            if other~=g and other.id==g.target_id and inspect(other) then
+                return getObjectFromGUID(other.items[1].guid),other
+            end
+        end
+    elseif g.target_type=="Ofrenda" then
+        local o=getObjectFromGUID(g.target_id)
+        if o and o.type=="Card" and not owner[g.target_id] and not stacked[g.target_id]
+            and publicTable(o) and not o.is_face_down and identity(o.getGMNotes()) then return o end
+    end
+end
+
 local function placePawn(g,pawn)
-    local p=getObjectFromGUID(g.items[1].guid)
-    if not p then return end
+    if pawn.held_by_color then return end
+    local p,group=targetCard(g)
+    if not p then
+        g.target_type,g.target_id=nil,nil
+        p,group=getObjectFromGUID(g.items[1].guid),g
+    end
+    if not p or p.held_by_color then return end
     local a=p.getPosition()
     local y=a.y+p.getBoundsNormalized().size.y/2
-    for _,m in ipairs(g.items) do
-        local card=getObjectFromGUID(m.guid)
-        if card then y=math.max(y,card.getPosition().y+card.getBoundsNormalized().size.y/2) end
+    if group then
+        for _,m in ipairs(group.items) do
+            local card=getObjectFromGUID(m.guid)
+            if card then y=math.max(y,card.getPosition().y+card.getBoundsNormalized().size.y/2) end
+        end
     end
-    pawn.setLock(true)
-    pawn.use_grid,pawn.use_snap_points=false,false
-    pawn.interactable=false
-    pawn.setPosition({x=a.x,y=y+0.02,z=a.z})
+    local x,z=a.x,a.z
+    if group and group~=g and group.pawn then x=x+0.65 end
+    pawn.use_grid,pawn.use_snap_points,pawn.use_hands,pawn.use_gravity=false,false,false,false
+    pawn.interactable=true
+    pawn.setLock(false)
+    if pawn.setVelocity then
+        pawn.setVelocity({0,0,0})
+        pawn.setAngularVelocity({0,0,0})
+    end
+    pawn.setPosition({x=x,y=y+0.02,z=z})
+end
+
+syncPawns=function()
+    for _,g in ipairs(groups) do
+        local pawn=pawnFor(g)
+        if pawn then placePawn(g,pawn) end
+    end
+end
+
+local function pointPawn(g,pawn,color)
+    if not controls(g,color) or not inspect(g) then return placePawn(g,pawn) end
+    local pos=pawn.getPosition()
+    local target,id,label
+    for _,o in ipairs(getObjects()) do
+        if o.type=="Card" and not stacked[o.getGUID()] and publicTable(o) and not o.held_by_color
+            and not o.spawning and identity(o.getGMNotes()) then
+            local b=footprint(o)
+            local dx,dz=pos.x-b.p.x,pos.z-b.p.z
+            if math.abs(dx*b.u[1]+dz*b.u[2])<=b.s.x/2 and math.abs(dx*b.v[1]+dz*b.v[2])<=b.s.z/2
+                and pos.y>=b.p.y-0.05 and pos.y<=b.p.y+3 then
+                local other=owner[o.getGUID()]
+                local k,key,text
+                if other and inspect(other) then
+                    k,key,text="Amarre",other.id,other.name or kind(other)
+                elseif not other and o.resting and not o.getLock() and not o.is_face_down then
+                    k,key,text="Ofrenda",o.getGUID(),publicFace(o)
+                end
+                if not k or (target and (target~=k or id~=key)) then return placePawn(g,pawn) end
+                target,id,label=k,key,text
+            end
+        end
+    end
+    if target=="Amarre" and id==g.origin_mask_id then
+        g.target_type,g.target_id=nil,nil
+    elseif target and (target~=g.target_type or id~=g.target_id) then
+        g.target_type,g.target_id=target,id
+        printToAll(displayName(color)..": Apuntar → "..label)
+    end
+    placePawn(g,pawn)
 end
 
 local function makePawn(g,color)
     if #g.items~=3 or not color or color=="Grey" or not Player[color] or not Player[color].seated then return end
     local tint=stringColorToRGB(color)
     if not tint then return end
-    g.creator=color
+    g.creator,g.creator_id,g.origin_mask_id=color,Player[color].steam_id,g.id
     local pos=getObjectFromGUID(g.items[1].guid).getPosition()
     local function attach(o)
         if owner[g.items[1].guid]~=g then
@@ -579,7 +669,7 @@ local function nameGroup(g,color)
         end)
 end
 
-local function release(g)
+release=function(g)
     if owner[g.items[1].guid]~=g then return end
     clearLabel(g)
     pcall(transition,g,false)
@@ -599,6 +689,7 @@ local function release(g)
     for i,v in ipairs(groups) do
         if v==g then table.remove(groups,i) break end
     end
+    syncPawns()
 end
 
 -- A native flip that bypassed the pre-action hooks must also release the group.
@@ -819,6 +910,10 @@ function onObjectRandomize(o,color)
 end
 
 function onPlayerAction(player,action,targets)
+    for _,o in ipairs(targets) do
+        local g=pawnOwner(o)
+        if g then return #targets==1 and controls(g,player.color) and (action==Player.Action.PickUp or action==Player.Action.Select) end
+    end
     if action==Player.Action.PickUp then
         for _,o in ipairs(targets) do fromHand(o,player.color,#targets) end
     end
@@ -1014,8 +1109,7 @@ function onPlayerPing(player,position,object)
         o.setPosition({x=position.x+m.x-anchor.x,y=y+m.y,z=position.z+m.z-anchor.z})
     end
     labelGroup(move.group)
-    local pawn=pawnFor(move.group)
-    if pawn then placePawn(move.group,pawn) end
+    syncPawns()
 end
 
 function onChat(message,sender)
@@ -1035,6 +1129,7 @@ end
 function onPlayerChangeColor() pending=nil end
 
 function tryObjectEnterContainer(container,object)
+    if pawnOwner(object) then return false end
     if anchor(object) or anchor(container) then return false end
     if stacked[container.getGUID()] or stacked[object.getGUID()] then return false end
     if owner[container.getGUID()] or owner[object.getGUID()] then return false end
@@ -1072,8 +1167,11 @@ local function create(color,cards)
     end
     local s,err=inspect(g,true)
     if not s then return printToColor(err,color) end
+    serial=serial+1
+    g.id="amarre-"..serial
     table.insert(groups,g)
     for i,o in ipairs(cards) do bind(g,i,o) end
+    syncPawns()
     makePawn(g,color)
     pcall(transition,g,true)
     printToColor(kind(g).." · Materiales "..#cards.." · "..s.text,color)
@@ -1110,6 +1208,8 @@ local function form(color,root)
 end
 
 function onObjectDrop(color,o)
+    local mask=pawnOwner(o)
+    if mask then return pointPawn(mask,o,color) end
     if loading or not color or not Player[color] or (not Player[color].host and not origins[o]) or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
@@ -1204,15 +1304,22 @@ local function restorePiles(saved)
 end
 
 function onSave()
-    return JSON.encode({version=1,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
+    return JSON.encode({version=1,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
 end
 
 local function validSave(data)
     if type(data)~="table" or data.version~=1 or type(data.groups)~="table" then return false end
-    local seen={}
+    local seen,ids={},{}
     for _,g in ipairs(data.groups) do
         if type(g)~="table" or type(g.items)~="table" or #g.items<2 or #g.items>5
             or type(g.yaw)~="number" then return false end
+        if g.id~=nil then
+            local n=type(g.id)=="string" and tonumber(g.id:match("^amarre%-(%d+)$"))
+            if not n or ids[g.id] or type(data.serial)~="number" or n>data.serial then return false end
+            ids[g.id]=true
+        end
+        if g.target_id and (type(g.target_id)~="string" or g.target_id==g.id
+            or (g.target_type~="Ofrenda" and g.target_type~="Amarre")) then return false end
         for _,m in ipairs(g.items) do
             if type(m)~="table" or type(m.guid)~="string" or #m.guid~=6 or seen[m.guid]
                 or type(m.x)~="number" or type(m.y)~="number" or type(m.z)~="number"
@@ -1225,6 +1332,7 @@ end
 
 function onLoad(saved)
     groups,owner,pending={},{},nil
+    serial=0
     ink,shown,pen,ticks={},{},nil,0
     piles,stacked,loading={},{},false
     drops,origins,characters={},{},{}
@@ -1244,7 +1352,10 @@ function onLoad(saved)
     end
     if type(data.revealed)=="table" then revealed=data.revealed end
     if type(data.ink)=="table" then ink=data.ink end
+    serial=type(data.serial)=="number" and data.serial or 0
     for _,g in ipairs(data.groups) do
+        if not g.id then serial=serial+1 g.id="amarre-"..serial end
+        if #g.items==3 then g.origin_mask_id=g.id end
         table.insert(groups,g)
         for i,m in ipairs(g.items) do
             local o=getObjectFromGUID(m.guid)
@@ -1252,10 +1363,9 @@ function onLoad(saved)
         end
         g.name=plainName(g.name,true)
         labelGroup(g)
-        local pawn=pawnFor(g)
-        if pawn then placePawn(g,pawn) end
     end
     restorePiles(data.piles)
+    syncPawns()
     restoreInk()
     for guid in pairs(revealed) do
         local o=getObjectFromGUID(guid)

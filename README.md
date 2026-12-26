@@ -510,9 +510,17 @@ pawn, and disappears on dissolution. It never changes card names or ink.
 A three-card Amarre is a Máscara. A seated host dropping its Misterio
 creates a native [PlayerPawn](https://api.tabletopsimulator.com/built-in-object/)
 above it, tinted with the creator's seat color. No seat means no inferred
-owner. Movement carries the pawn. Reload reuses the saved GUID and checks
-its private group marker. Dissolution removes only that generated piece.
-Verify tint, height, menu access and save/reload in TTS before live play.
+owner. Each Máscara gets its own pawn, even for the same seat. Drag that
+pawn onto a visible Ofrenda or a Material of another valid Amarre to
+**Apuntar**. The chat names the public face or the target group. An unnamed
+group uses its type. No mechanical effect is applied. Drop on the origin
+to clear the target. Invalid or ambiguous drops leave the link alone.
+
+The pawn follows its target until the target disappears, then returns
+home. Reload restores the original creator, mask ID, target type and ID
+and checks the saved pawn GUID and private marker. Dissolution removes
+only the origin's generated pawn wherever it is. Verify pickup permission,
+tint, height, drop targeting and save/reload in TTS before live play.
 
 ### Señales de transición
 

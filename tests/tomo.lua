@@ -368,7 +368,7 @@ end
 local x,z=label()
 assert(x==92 and z>1.5 and status():find("Máscara de otoño"))
 local pawn=generated[1]
-assert(#generated==1 and pawn.locked and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
+assert(#generated==1 and not pawn.locked and pawn.interactable and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
 onLoad(onSave())
 assert(onSave().groups[1].name=="Máscara de otoño ♠♣♥♦★")
 assert(check(w):find("Poder: 13 ",1,true))
@@ -669,3 +669,63 @@ for _,case in ipairs({
     assert(check(mystery)==result)
 end
 print("Blackjack Poder passed")
+
+-- Two independent Máscaras for one seated player.
+scene,hand,whiteHand,chat={},{},{},{}
+onLoad("")
+local function mask(x,first,second,third)
+    local root=card(first,x,true)
+    card(second,x+2)
+    card(third,x+4)
+    onObjectDrop("White",root)
+    drain()
+    return root,generated[#generated]
+end
+local m1,p1=mask(0,"AS","2S","3S")
+local m2,p2=mask(20,"KH","4H","5H")
+local named=card("8C",40)
+local count=#generated
+local g1,g2=onSave().groups[1],onSave().groups[2]
+assert(g1.origin_mask_id~=g2.origin_mask_id and p1~=p2 and g1.creator==g2.creator)
+assert(g1.pawn==p1.getGUID() and g2.pawn==p2.getGUID())
+assert(onPlayerAction(Player.White,Player.Action.PickUp,{p1}))
+assert(not onPlayerAction(Player.Blue,Player.Action.PickUp,{p1}))
+local function aim(p,o,color)
+    p.setPosition({x=o.p.x,y=o.p.y+0.1,z=o.p.z})
+    onObjectDrop(color or "White",p)
+end
+aim(p1,named,"Blue")
+assert(#chat==0 and p1.p.x==0)
+aim(p1,named)
+aim(p1,named)
+assert(#chat==1 and chat[1]=="Rafael: Apuntar → Ocho de Hilos")
+assert(onSave().groups[1].target_id==named.getGUID())
+act(m2,"Nombrar Amarre")
+dialog("La Luna","White")
+aim(p1,m2)
+assert(#chat==2 and chat[2]=="Rafael: Apuntar → La Luna")
+assert(onSave().groups[1].target_id==g2.id and onSave().groups[1].target_type=="Amarre")
+onLoad(onSave())
+assert(#generated==count and p1.p.x>20 and p1.p.x<21 and #chat==2)
+act(m2,"Mover amarre")
+onPlayerPing(Player.White,{x=30,z=10})
+assert(p1.p.z==10 and p2.p.z==10)
+aim(p1,m1)
+assert(not onSave().groups[1].target_id and p1.p.x==0 and #chat==2)
+aim(p1,named)
+local function destroy(o)
+    onObjectDestroy(o)
+    for i,v in ipairs(scene) do if o==v then table.remove(scene,i) break end end
+    drain()
+end
+destroy(named)
+assert(not onSave().groups[1].target_id and p1.p.x==0)
+aim(p1,m2)
+destroy(m2)
+assert(p2.removed and not p1.removed and p1.p.x==0 and not onSave().groups[1].target_id)
+local target=card("6H",50)
+aim(p1,target)
+assert(p1.p.x==50)
+destroy(m1)
+assert(p1.removed and #onSave().groups==0 and #generated==count)
+print("Independent Máscara targets passed")
