@@ -473,10 +473,12 @@ nothing and only displays as Misterio. Physical Windows checks remain pending.
 
 ### Pases y Suertes
 
-A Pase moves one card. A Suerte moves several. Only the agreed action
-**Hacer una Ofrenda** currently posts to public chat. A card must settle
-directly from a hand or deck as a public Ofrenda. Repositioning an existing
-Ofrenda, dealing to a hand, forming an Amarre and loading a save are silent.
+A Pase moves one card. A Suerte moves several. Two Pases currently
+post to chat once the card settles as an Ofrenda. A visible card played
+from the actor's own hand is **Hacer una Ofrenda**. A card placed directly
+from a deck is **Jalar la Palanca**. The script checks actual hand membership
+at pickup or a deck extraction event. Unverified origins, repositioning an
+existing Ofrenda, dealing to a hand, forming an Amarre and loading are silent.
 
 Use **Nombre del personaje** to set your public character name. Clear it
 to use your public Steam name. If neither is available, the seat color is

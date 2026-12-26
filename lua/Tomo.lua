@@ -158,7 +158,10 @@ end
 
 -- Only completed actions with an agreed public name may reach chat.
 -- Internal tokens are not serialized and never contain a rank or hand data.
-local vocabulary={Pase={offering="Hacer una Ofrenda"},Suerte={}}
+local vocabulary={
+    Pase={hand={offering="Hacer una Ofrenda"},deck={offering="Jalar la Palanca"}},
+    Suerte={}
+}
 local origins={}
 local characters={}
 local rankNames={A="As",["2"]="Dos",["3"]="Tres",["4"]="Cuatro",["5"]="Cinco",
@@ -183,10 +186,12 @@ end
 
 local function announce(move,destination,o)
     local kind=move.count==1 and "Pase" or "Suerte"
-    local label=vocabulary[kind][destination]
+    local route=vocabulary[kind][move.source]
+    local label=route and route[destination]
     if label and not move.sent then
         move.sent=true
         local face=publicFace(o)
+        if move.source=="hand" and not face then return end
         printToAll(move.actor..": "..label..(face and " → "..face or ""))
     end
 end
@@ -198,19 +203,13 @@ local function startMove(o,source,color,count)
 end
 
 local function fromHand(o,color,count)
-    if o.type~="Card" or anchor(o) then return end
-    for _,seat in ipairs(Player.getAvailableColors()) do
-        for i=1,Player[seat].getHandCount() do
-            for _,held in ipairs(Player[seat].getHandObjects(i)) do
-                if held==o then startMove(o,"hand",color,count) return end
-            end
+    if o.type~="Card" or anchor(o) or not color or not Player[color] then return end
+    local player=Player[color]
+    for i=1,player.getHandCount() do
+        for _,held in ipairs(player.getHandObjects(i)) do
+            if held==o then startMove(o,"hand",color,count) return end
         end
     end
-end
-
-function onObjectLeaveZone(zone,o)
-    if (zone.type=="Hand" or zone.type=="HandTrigger") and o.held_by_color
-        and not origins[o] and not anchor(o) then startMove(o,"hand",o.held_by_color) end
 end
 
 function onObjectLeaveContainer(container,o)
@@ -260,6 +259,7 @@ function onObjectPickUp(color,o)
     eraseDisplay(o)
 end
 function onObjectEnterZone(_,o)
+    origins[o]=nil
     eraseDisplay(o)
     if anchor(o) then Wait.frames(function()
         if not o.isDestroyed() and not stacked[o.getGUID()] then reconcile(o) end

@@ -5,6 +5,7 @@ Player={White={host=true,color="White"},Blue={host=false,color="Blue"}}
 function Player.getAvailableColors() return {"Blue"} end
 function Player.Blue.getHandCount() return 1 end
 function Player.Blue.getHandObjects() return hand end
+function Player.White.getHandCount() return 0 end
 function Player.White.getSelectedObjects() return selected end
 function getObjects() return scene end
 function getObjectFromGUID(g)
@@ -523,12 +524,15 @@ drawCase(0,4,3,false,2)
 print("Draw Hand passed")
 
 -- Only a completed Pase from hand/deck to a public Ofrenda gets a name.
-assert(#chat==1 and chat[1]=="White: Hacer una Ofrenda")
+assert(#chat==1 and chat[1]=="White: Jalar la Palanca")
 chat={}
 scene,hand={},{}
 Player.White.seated=true
 Player.White.steam_id="white-seat"
 Player.White.steam_name="Rafael"
+local whiteHand={}
+function Player.White.getHandObjects() return whiteHand end
+function Player.getAvailableColors() return {"White","Blue"} end
 Player.Blue.steam_name="Azul"
 Player.Action.PickUp=6
 onLoad("")
@@ -537,9 +541,9 @@ dialog("Aristóteles Palimpsesto III","White")
 onLoad(onSave())
 local offer=card("8C",0)
 local function fromHandToTable(o,color)
-    hand={o}
+    if color=="White" then whiteHand={o} else hand={o} end
     onPlayerAction(Player[color],Player.Action.PickUp,{o})
-    hand={}
+    whiteHand,hand={},{}
     onObjectPickUp(color,o)
     onObjectDrop(color,o)
 end
@@ -579,7 +583,7 @@ onObjectLeaveContainer({type="Deck"},direct)
 onObjectPickUp("White",direct)
 onObjectDrop("White",direct)
 drain()
-assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Hacer una Ofrenda → As de Daga")
+assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Jalar la Palanca → As de Daga")
 local cancelled=card("3D",80)
 fromHandToTable(cancelled,"Blue")
 onObjectEnterContainer({type="Deck"},cancelled)
@@ -596,12 +600,12 @@ onLoad({version=1,groups={},piles={pileData}})
 act(drawn,"Extraer superior")
 assert(#chat==3)
 drain()
-assert(#chat==4 and chat[4]=="Rafael: Hacer una Ofrenda")
+assert(#chat==4 and chat[4]=="Rafael: Jalar la Palanca")
 pileData.cards[1].up=true
 onLoad({version=1,groups={},piles={pileData}})
 act(drawn,"Extraer superior")
 drain()
-assert(#chat==5 and chat[5]=="Rafael: Hacer una Ofrenda → Jota de Hilos")
+assert(#chat==5 and chat[5]=="Rafael: Jalar la Palanca → Jota de Hilos")
 local groupA,groupB=card("2H",180),card("3H",200)
 hand={groupA,groupB}
 onPlayerAction(Player.Blue,Player.Action.PickUp,hand)
@@ -613,4 +617,25 @@ local turned=card("10H",250,true)
 fromHandToTable(turned,"White")
 drain()
 assert(not turned.is_face_down and #chat==6 and chat[6]=="Rafael: Hacer una Ofrenda → Diez de Copas")
+local viaHand=card("7C",290)
+onObjectLeaveContainer({type="Deck"},viaHand)
+onObjectEnterZone({type="Hand"},viaHand)
+hand={viaHand}
+drain()
+assert(#chat==6)
+fromHandToTable(viaHand,"Blue")
+drain()
+assert(#chat==7 and chat[7]=="Azul: Hacer una Ofrenda → Siete de Hilos")
+local foreign=card("4C",310)
+hand={foreign}
+onPlayerAction(Player.White,Player.Action.PickUp,{foreign})
+onObjectPickUp("White",foreign)
+hand={}
+onObjectDrop("White",foreign)
+drain()
+assert(#chat==7)
+local secret=card("9D",330,true)
+fromHandToTable(secret,"Blue")
+drain()
+assert(#chat==7)
 print("Tomo public action log passed")
