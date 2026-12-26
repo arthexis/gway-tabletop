@@ -723,3 +723,45 @@ another generation. Reload the last clean save to recover. Keep saves private.
   deal, hand privacy, insertion order, independent Mazo movement, shared Pozo cleanup and selective reset,
   single-card remainder GUIDs, migration of ink and save/reload. The engine
   can override scripts and saved games are trusted. Use a test copy.
+
+### Tomo notebook and private reading
+
+The [Notes API](https://api.tabletopsimulator.com/notes/) assigns a tab to a
+color. A [private page](https://kb.tabletopsimulator.com/player-guides/notebook/)
+can outlive its reader, and the color-change callback runs after a switch.
+The four native **Tomo · Glosario**, **Tomo · Reglas**, **Tomo · Pases** and
+**Tomo · Suertes** tabs therefore contain only safe tutorial prompts. Open
+the corresponding table context menu to read the current entries in a
+[personal dialog](https://api.tabletopsimulator.com/player/instance/#showinfodialog).
+Reopen after changes. An already displayed dialog cannot be recalled.
+
+Only seated players with distinct Steam IDs qualify. Grey and Black get no
+generated tabs. The GM can see notebook tabs and a trusted host can inspect
+scripts, saves and grants. Never use this as protection against them.
+On load and seat events, existing same-color titles are reserved, including
+human edits. A title collision skips that prompt. Renaming a prompt leaves
+the renamed page untouched and frees its original title. No tab is edited,
+removed or copied. Avoid writing secrets in the color-bound notebook.
+
+**Armar el Mazo** is the initial Suerte for every verified reader.
+The entry describes the repeatable native workflow in #18, private reset
+confirmation and stroke retention. One face-up Pozo is shared by the
+whole table. Player Mazos remain independent. Reset retires only the
+confirmed owner's cards from the Pozo. Limpiar la Mesa is a rule only.
+Other entries start locked. Retire the old palanca key so earlier grants cannot unlock a different action. A seated host chooses **Administrar Tomo** and
+enters a SteamID64, a space and a signed key, for example
+`76561198000000001 +mano` or `76561198000000001 -mano`.
+Use the player's actual account ID. Grants persist by account on save.
+No automatic progression, chat announcements or remote grant interface.
+
+| Page | Keys |
+| --- | --- |
+| Glosario | ofrenda, amarre, mascara, palos, pase, poder, pozo |
+| Reglas | formar, disolver, suma, polaridad, mazo, limpiar |
+| Pases | mano, velo, pacto, apuntar, cruzar, alinear |
+| Suertes | armar (initial), jalar, suerte, ejemplo |
+
+The ordered Lua registry supplies the text, action labels and optional
+availability predicates. The mazo entry requires a legacy pile or registered native Mazo.
+The Suertes example grants no game action. Verify menu visibility, private
+dialogs, seat swaps and reload in a separate physical TTS save before use.
