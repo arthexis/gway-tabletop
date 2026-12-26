@@ -96,7 +96,7 @@ onObjectDrop("Blue",b)
 drain()
 assert(not a.locked)
 a.r.y=90
-assert(create({a,b})=="Amarre · Materiales 2 · Poder: 1 | Misterio, AD (As de Daga)")
+assert(create({a,b})=="Amarre · Materiales 2 · Poder: 11 | Misterio, AD (As de Daga)")
 assert(not tryObjectEnterContainer(a,b) and not tryObjectRotate(a))
 assert(not act(a,"Consultar Poder","Blue"))
 assert(act(b,"Cruzar carta"):find("alineada"))
@@ -109,7 +109,7 @@ assert(create({a,b})=="")
 act(b,"Revelar Misterio")
 assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands and not b.is_face_down)
 local result=create({e,d,c,b,a})
-assert(result:find("Poder: 24 ") and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
+assert(result:find("Poder: pendiente (suma 22) ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
 assert(not result:find("KD") and not result:find("KV"))
 for _,o in ipairs({a,c,d}) do act(o,"Cruzar carta") end
 assert(act(e,"Cruzar carta"):find("alineada"))
@@ -142,7 +142,7 @@ act(b,"Revelar Misterio")
 f.p.x,f.p.z=8,12
 assert(create({b,f})=="Amarre · Materiales 2 · Poder: 0 | Misterio, Joker")
 act(b,"Revelar Misterio")
-for _,v in ipairs({{"2H",2},{"JC",11},{"KS",13}}) do
+for _,v in ipairs({{"2H",2},{"JC",10},{"QD",10},{"KS",10}}) do
     f.id=v[1]
     assert(create({b,f}):find("Poder: "..v[2].." "))
     act(b,"Revelar Misterio")
@@ -639,3 +639,27 @@ fromHandToTable(secret,"Blue")
 drain()
 assert(#chat==7)
 print("Tomo public action log passed")
+
+for _,case in ipairs({
+    {{"AS","AH"},12}, {{"AS","AD","9C"},21}, {{"AC","KH"},21},
+    {{"AS","AH","JD"},12}, {{"JH","QC","KS"},3},
+    {{"10S","6D","5H"},21}, {{"10S","6D","6H"},19}, {{"10S","9D","6H"},13},
+    {{"9H","8D","6S","AC"},"pendiente (suma 24)"},
+    {{"5D","6S"},11},
+}) do
+    scene,hand,whiteHand={},{},{}
+    onLoad("")
+    local mystery=card("AC",0,true)
+    for i,id in ipairs(case[1]) do
+        if id=="AC" then mystery.id="AD" end
+        card(id,2*i)
+    end
+    onObjectDrop("White",mystery)
+    drain()
+    local result=check(mystery)
+    assert(result:find("Poder: "..case[2].." | Misterio, ",1,true),result)
+    assert(not result:find(mystery.id=="AC" and "As de Hilo" or "As de Velo",1,true))
+    onLoad(onSave())
+    assert(check(mystery)==result)
+end
+print("Blackjack Poder passed")

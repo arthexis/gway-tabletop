@@ -467,8 +467,13 @@ It never pulls a private card onto the table without a public return point.
 Use **Liberar Amarre inválido** only for recovery after a manual disruption.
 
 ♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
-and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
-number cards count their rank and jokers count zero. A Misterio contributes
+and Poker AD as AV (As de Velo). Poder follows Blackjack for visible
+Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
+Start all aces at 1 and promote one to 11 if doing so keeps the sum at
+or below 21. For a four-card Amarre (three visible
+Materiales), a minimum sum above 21 gives 21 minus twice the excess.
+For example, 25 gives 13. Five-card excesses display the pending rule and
+visible sum until the scoring rule is confirmed. A Misterio contributes
 nothing and only displays as Misterio. Physical Windows checks remain pending.
 
 ### Pases y Suertes

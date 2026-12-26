@@ -1,6 +1,6 @@
 -- El Tomo del Poder. Standalone Global for a copy of an adopted table.
 local suits={S="Daga",C="Hilo",H="Copa",D="Velo"}
-local ranks={A=1,J=11,Q=12,K=13}
+local ranks={A=1,J=10,Q=10,K=10}
 for i=2,10 do ranks[tostring(i)]=i end
 local groups,owner,pending={},{},nil
 
@@ -352,6 +352,7 @@ end
 local function inspect(g,creating)
     local cards,err=members(g)
     if not cards then return nil,err end
+    local ace=false
     local seen,hidden,aligned,power,labels=inventory(),0,0,0,{}
     local first=cards[1].getPosition()
     for i,o in ipairs(cards) do
@@ -377,12 +378,19 @@ local function inspect(g,creating)
             labels[i]="Misterio"
         else
             power=power+value
+            if value==1 then ace=true end
             labels[i]=label
         end
     end
     if aligned==0 then return nil,"Debe quedar una carta alineada." end
     if hidden~=1 then return nil,"Se requiere exactamente un Misterio." end
     if creating and not connected(cards) then return nil,"Las cartas deben tocarse en un conjunto conectado." end
+    -- All aces start at one. At most one can be promoted without exceeding 21.
+    if ace and power+10<=21 then power=power+10 end
+    if power>21 then
+        if #cards==4 then power=21-2*(power-21)
+        elseif #cards==5 then power="pendiente (suma "..power..")" end
+    end
     return {cards=cards,aligned=aligned,text="Poder: "..power.." | "..table.concat(labels,", ")}
 end
 
