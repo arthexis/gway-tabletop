@@ -677,8 +677,9 @@ the renamed page untouched and frees its original title. No tab is edited,
 removed or copied. Avoid writing secrets in the color-bound notebook.
 
 **Armar el Mazo** is the initial Suerte for every verified reader.
-The entry describes the native workflow in #18. The once-per-game use
-belongs to gameplay state, independently of reading the instructions.
+The entry describes the repeatable native workflow in #18, private reset
+confirmation and stroke retention. Limpiar la Mesa is a rule only. The
+associated gameplay implementation is on #18 and requires integration.
 Other entries start locked. A seated host chooses **Administrar Tomo** and
 enters a SteamID64, a space and a signed key, for example
 `76561198000000001 +mano` or `76561198000000001 -mano`.
@@ -687,8 +688,8 @@ No automatic progression, chat announcements or remote grant interface.
 
 | Page | Keys |
 | --- | --- |
-| Glosario | ofrenda, amarre, mascara, palos, pase, poder |
-| Reglas | formar, disolver, suma, polaridad, mazo |
+| Glosario | ofrenda, amarre, mascara, palos, pase, poder, pozo |
+| Reglas | formar, disolver, suma, polaridad, mazo, limpiar |
 | Pases | mano, palanca, apuntar, cruzar, alinear |
 | Suertes | suerte, ejemplo |
 

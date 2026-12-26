@@ -182,13 +182,15 @@ local entries={
     {2,"disolver","Disolución","Revelar el Misterio o devolverlo oculto a la mano deja los demás Materiales como Ofrendas. Las cartas reveladas no vuelven a la mano ni se ocultan."},
     {2,"suma","Cálculo","Suma todos los visibles alineados. Del 2 al 10 usa el valor impreso, J/Q/K valen 10 y Joker 0. Cuenta los Ases como 1 y suma 10 si no pasas de 21. Si superas 21, usa 42 menos la suma."},
     {2,"polaridad","Polaridad","Cada Material cruzado sale de la suma. Aporta su palo una vez o dos si es Noble. Un Misterio o Joker cruzado aporta ★. Sin cruces está Pasivo, con alguno está Activo y Cruzado, con solo uno alineado está Totalmente Cruzado."},
-    {2,"mazo","Mazo preparado","Al barajar se oculta la superior revelada temporalmente. Las insertadas boca arriba quedan visibles al fondo. Draw Hand completa hasta cinco sin saltar una superior visible.",function() return #piles>0 end},
+    {1,"pozo","Mazo y Pozo","El Mazo está boca abajo. El del narrador se llama Tomo. El Pozo reúne las cartas visibles de su propietario."},
+    {2,"mazo","Mazo preparado","Al soltar tu Mazo sobre mesa libre, su Pozo puede reunirse debajo. El Misterio vuelve al Mazo y los Materiales visibles van al Pozo.",function() return #piles>0 end},
+    {2,"limpiar","Limpiar la Mesa","El anfitrión recoge las Ofrendas libres y visibles en el Pozo de su propietario original. Las manos, las zonas privadas y los Amarres quedan fuera."},
     {3,"mano","Hacer una Ofrenda","Coloca una carta visible de tu mano en la mesa como Ofrenda."},
     {3,"palanca","Jalar la Palanca","Extrae una carta directamente del mazo y déjala en la mesa como Ofrenda."},
     {3,"apuntar","Apuntar","Suelta el peón de tu Máscara sobre una Ofrenda visible u otro Amarre. Devuélvelo al origen para dejar de apuntar."},
     {3,"cruzar","Cruzar","En el menú del Material, gíralo 90°. Debe quedar al menos uno alineado."},
     {3,"alinear","Alinear","En el menú de un Material, alinea todo el Amarre y elimina las polaridades."},
-    {4,"armar","Armar el Mazo","Suerte inicial. Una vez por partida, selecciona tu mazo nativo adoptado boca abajo y elige Armar el Mazo en la mesa. El mazo queda vinculado a tu cuenta. Las cartas visibles que regresen formarán el mazo inferior.",nil,true},
+    {4,"armar","Armar el Mazo","Suerte inicial repetible. Selecciona tu mazo nativo adoptado boca abajo y usa el menú de mesa. Para reiniciar, guarda una copia y vuelve a elegir la acción. Escribe REINICIAR en privado para retirar tus cartas de esa generación y crear un mazo nuevo. Las marcas se conservan. Cancela dejando el campo vacío.",nil,true},
     {4,"suerte","Suerte","Acción compleja que mueve varias cartas. Sus condiciones, gesto y efecto se definen para cada caso."},
     {4,"ejemplo","Ejemplo ilustrativo sin efecto de juego","Imagina desplazar varias cartas con un solo gesto. Este ejemplo no habilita ninguna acción."}
 }

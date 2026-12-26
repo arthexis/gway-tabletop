@@ -936,11 +936,17 @@ do
     end
     for _,color in ipairs({"White","Blue"}) do
         assert(read(color,"Suertes","Armar el Mazo"))
+        assert(read(color,"Suertes","REINICIAR") and read(color,"Suertes","Las marcas se conservan"))
         assert(not read(color,"Suertes","Ejemplo ilustrativo"))
     end
     grant(alice,"-armar")
     onLoad(onSave())
     assert(read("White","Suertes","Armar el Mazo"))
+    grant(alice,"+limpiar")
+    assert(read("White","Reglas","Limpiar la Mesa"))
+    assert(not read("Blue","Reglas","Limpiar la Mesa"))
+    assert(not read("White","Suertes","Limpiar la Mesa"))
+    assert(not read("White","Pases","Limpiar la Mesa"))
     grant(alice,"+apuntar")
     grant(bob,"+palanca")
     grant(bob,"+mazo")
