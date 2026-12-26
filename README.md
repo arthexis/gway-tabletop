@@ -471,6 +471,15 @@ and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
 number cards count their rank and jokers count zero. A Misterio contributes
 nothing and only displays as Misterio. Physical Windows checks remain pending.
 
+### Nombrar Amarre
+
+Right-click any Material and choose **Nombrar Amarre** as host. The
+[dialog](https://api.tabletopsimulator.com/player/instance/#showinputdialog)
+starts with the current name. Enter up to 32 letters (including Spanish
+accents), digits, spaces or simple punctuation. Leave it blank to remove
+the public label. It follows the group along its outer edge, clear of the
+pawn, and disappears on dissolution. It never changes card names or ink.
+
 ### Máscara
 
 A three-card Amarre is a Máscara. A seated host dropping its Misterio

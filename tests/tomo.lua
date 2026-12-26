@@ -25,6 +25,11 @@ local function card(id,x,down)
     function o.isDestroyed() return false end
     function o.flip() o.is_face_down=not o.is_face_down o.r.z=o.is_face_down and 180 or 0 end
     function o.getGMNotes() return "gway:poker:"..o.id end
+    local buttons={}
+    function o.getButtons() return buttons end
+    function o.createButton(args) args.index=#buttons table.insert(buttons,args) end
+    function o.removeButton(index) table.remove(buttons,index+1) end
+    function o.positionToLocal(p) return {x=p.x-o.p.x,y=p.y-o.p.y,z=p.z-o.p.z} end
     function o.getGUID() return guid end
     function o.getZones() return o.zones end
     function o.getBoundsNormalized() return {size={x=2,y=0.05,z=3}} end
@@ -330,12 +335,39 @@ drain()
 assert(v.locked and w.locked and mystery.is_face_down and check(w):find("Poder: 13 "))
 assert(#effects==8 and pulses==1)
 for _,o in ipairs(effects) do assert(o.removed and o.locked) end
+local dialog,initial
+function Player.White.showInputDialog(_,value,cb) initial,dialog=value,cb end
+act(w,"Nombrar Amarre","Blue")
+assert(not dialog)
+act(mystery,"Nombrar Amarre")
+assert(initial=="")
+dialog("Desconocido","Blue")
+assert(not onSave().groups[1].name)
+dialog("Luz","White")
+act(v,"Nombrar Amarre")
+assert(initial=="Luz")
+for _,invalid in ipairs({"<b>Nombre</b>","[ff0000]","dos\nfilas",string.rep("x",33)}) do
+    dialog(invalid,"White")
+    assert(onSave().groups[1].name=="Luz")
+end
+dialog("  Máscara de otoño  ","White")
+local function label()
+    assert(#mystery.getButtons()==0 and #v.getButtons()+#w.getButtons()==1)
+    local carrier=#v.getButtons()==1 and v or w
+    local button=carrier.getButtons()[1]
+    assert(button.label=="Máscara de otoño" and button.width==0 and button.height==0)
+    return carrier.p.x+button.position.x,carrier.p.z+button.position.z
+end
+local x,z=label()
+assert(x==92 and z>1.5 and status():find("Máscara de otoño"))
 local pawn=generated[1]
 assert(#generated==1 and pawn.locked and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
 onLoad(onSave())
 assert(#generated==1 and not pawn.removed and #effects==8 and pulses==1)
 act(w,"Mover amarre")
 onPlayerPing(Player.White,{x=122,z=20})
+local movedX,movedZ=label()
+assert(movedX==x+30 and math.abs(movedZ-z-20)<0.001)
 assert(pawn.p.x==124 and pawn.p.z==20 and pawn.p.y>mystery.p.y)
 act(w,"Mover amarre")
 onPlayerPing(Player.White,{x=92,z=0})
@@ -359,7 +391,13 @@ assert(not tryObjectRotate(v,0,180,"White",0,0))
 assert(not v.menu["Devolver Misterio a la mano"])
 function Player.White.getHandCount() return 1 end
 function Player.White.getHandTransform() return {position={x=-70,y=1,z=0}} end
+act(v,"Nombrar Amarre")
+dialog("","White")
+assert(#v.getButtons()+#w.getButtons()==0)
+dialog("Luna","White")
 act(mystery,"Devolver Misterio a la mano")
+dialog("Caducado","White")
+assert(#v.getButtons()+#w.getButtons()==0 and not status():find("Luna"))
 hand={mystery}
 drain()
 assert(#effects==16 and pulses==3 and pawn.removed)
@@ -406,7 +444,18 @@ for _,size in ipairs({2,4,5,6}) do
     assert(#generated==2 and root.is_face_down==(size<=5))
     if size<=5 then
         assert(root.locked)
+        local visible=testScene[2]
+        visible.createButton({click_function="other"})
+        local note=visible.getGMNotes()
+        act(root,"Nombrar Amarre")
+        dialog("Río","White")
+        act(visible,"Cruzar carta")
+        assert(#visible.getButtons()==2 and visible.getButtons()[2].rotation[2]==-90)
+        act(root,"Alinear amarre")
+        assert(#visible.getButtons()==2 and visible.getButtons()[2].rotation[2]==0)
         act(root,"Revelar Misterio")
+        assert(#visible.getButtons()==1 and visible.getButtons()[1].click_function=="other")
+        assert(visible.getGMNotes()==note)
     else
         for _,o in ipairs(scene) do assert(not o.locked and not o.is_face_down) end
     end

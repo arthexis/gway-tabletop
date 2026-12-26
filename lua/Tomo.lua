@@ -397,8 +397,67 @@ local function transition(g,forming)
     end
 end
 
+-- A zero-size TTS button draws only its label. One visible Material carries
+-- the rendering; the name belongs exclusively to the Amarre in saved state.
+function tomoGroupLabel() end
+
+local function plainName(value)
+    if type(value)~="string" or #value>64 then return nil end
+    value=value:match("^ *(.-) *$")
+    local ascii=value
+    for letter in ("ÁÉÍÓÚÜÑáéíóúüñ"):gmatch("..") do
+        ascii=ascii:gsub(letter,"a")
+    end
+    if #ascii>32 or ascii:find("[^a-zA-Z0-9 .,'%-]") then return nil end
+    return value
+end
+
+local function clearLabel(g)
+    local o=getObjectFromGUID(g.items[2].guid)
+    if not o or o.type~="Card" then return end
+    local buttons=o.getButtons() or {}
+    for i=#buttons,1,-1 do
+        if buttons[i].click_function=="tomoGroupLabel" then o.removeButton(buttons[i].index) end
+    end
+end
+
+local function labelGroup(g)
+    clearLabel(g)
+    if not g.name then return end
+    local cards=members(g)
+    if not cards or cards[2].is_face_down then return end
+    local left,right,back,top=math.huge,-math.huge,-math.huge,-math.huge
+    for _,o in ipairs(cards) do
+        if not publicTable(o) then return end
+        local b=footprint(o)
+        local dx=radius(b,{1,0})
+        left,right=math.min(left,b.p.x-dx),math.max(right,b.p.x+dx)
+        back=math.max(back,b.p.z+radius(b,{0,1}))
+        top=math.max(top,b.p.y+b.s.y/2)
+    end
+    local card=cards[2]
+    local p=card.positionToLocal({x=(left+right)/2,y=top+0.25,z=back+0.65})
+    card.createButton({click_function="tomoGroupLabel",label=g.name,width=0,height=0,
+        position=p,rotation={0,-card.getRotation().y,0},font_size=145,
+        font_color={1,0.92,0.57,1}})
+end
+
+local function nameGroup(g,color)
+    local actor=Player[color].steam_id
+    Player[color].showInputDialog("Nombre público del Amarre (máximo 32). Vacío para borrar.",
+        g.name or "",function(value,caller)
+            if caller~=color or not Player[color].host or Player[color].steam_id~=actor
+                or owner[g.items[1].guid]~=g or not inspect(g) then return end
+            local name=plainName(value)
+            if not name then return printToColor("Usa hasta 32 letras, números o signos simples.",color) end
+            g.name=name~="" and name or nil
+            labelGroup(g)
+        end)
+end
+
 local function release(g)
     if owner[g.items[1].guid]~=g then return end
+    clearLabel(g)
     pcall(transition,g,false)
     local pawn=pawnFor(g)
     if pawn then pawn.destruct() end
@@ -748,19 +807,22 @@ local function bind(g,i,o)
         o.addContextMenuItem(label,function(color)
             if not Player[color].host or owner[guid]~=g then return end
             pending=nil
-        local state,err=inspect(g)
+            local state,err=inspect(g)
             if not state then return printToColor(err,color) end
             fn(state,color)
         end)
     end
+    action("Nombrar Amarre",function(_,color) nameGroup(g,color) end)
     action("Consultar Poder",function(s,color) printToColor(s.text,color) end)
     action("Cruzar carta",function(s,color)
         if not sameAngle(o.getRotation().y,g.yaw) then return printToColor("Ya está cruzada.",color) end
         if s.aligned==1 then return printToColor("Debe quedar una carta alineada.",color) end
         turn(o,g.yaw+90)
+        labelGroup(g)
     end)
     action("Alinear amarre",function(s)
         for _,card in ipairs(s.cards) do turn(card,g.yaw) end
+        labelGroup(g)
     end)
     action("Mover amarre",function(_,color)
         pending={group=g,index=i,color=color}
@@ -820,6 +882,7 @@ function onPlayerPing(player,position,object)
         local m=move.group.items[i]
         o.setPosition({x=position.x+m.x-anchor.x,y=y+m.y,z=position.z+m.z-anchor.z})
     end
+    labelGroup(move.group)
     local pawn=pawnFor(move.group)
     if pawn then placePawn(move.group,pawn) end
 end
@@ -953,7 +1016,7 @@ local function status(color)
         local s=inspect(g)
         if s then
             for _,o in ipairs(s.cards) do material[o]=true end
-            table.insert(lines,kind(g).." · Materiales "..#s.cards.." · "..s.text)
+            table.insert(lines,kind(g)..(g.name and " · "..g.name or "").." · Materiales "..#s.cards.." · "..s.text)
         end
     end
     local seen,out=inventory(),0
@@ -1047,6 +1110,8 @@ function onLoad(saved)
             local o=getObjectFromGUID(m.guid)
             if o and o.type=="Card" and identity(o.getGMNotes()) then bind(g,i,o) end
         end
+        g.name=plainName(g.name)
+        labelGroup(g)
         local pawn=pawnFor(g)
         if pawn then placePawn(g,pawn) end
     end
