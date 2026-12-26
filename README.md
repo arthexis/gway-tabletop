@@ -656,3 +656,40 @@ Native deal, deck search and drag-to-merge are outside this mode.
 - Test on Windows before relying on collision, Tab targeting, button
   bindings, shuffle hotkeys, ink and save/reload behavior. Use the menu
   if the native shuffle key is unavailable on the locked top card.
+
+### Tomo notebook and private reading
+
+The [Notes API](https://api.tabletopsimulator.com/notes/) assigns a tab to a
+color. A [private page](https://kb.tabletopsimulator.com/player-guides/notebook/)
+can outlive its reader, and the color-change callback runs after a switch.
+The four native **Tomo · Glosario**, **Tomo · Reglas**, **Tomo · Pases** and
+**Tomo · Suertes** tabs therefore contain only safe tutorial prompts. Open
+the corresponding table context menu to read the current entries in a
+[personal dialog](https://api.tabletopsimulator.com/player/instance/#showinfodialog).
+Reopen after changes. An already displayed dialog cannot be recalled.
+
+Only seated players with distinct Steam IDs qualify. Grey and Black get no
+generated tabs. The GM can see notebook tabs and a trusted host can inspect
+scripts, saves and grants. Never use this as protection against them.
+On load and seat events, existing same-color titles are reserved, including
+human edits. A title collision skips that prompt. Renaming a prompt leaves
+the renamed page untouched and frees its original title. No tab is edited,
+removed or copied. Avoid writing secrets in the color-bound notebook.
+
+All entries start locked. A seated host chooses **Administrar Tomo** and
+enters a SteamID64, a space and a signed key, for example
+`76561198000000001 +mano` or `76561198000000001 -mano`.
+Use the player's actual account ID. Grants persist by account on save.
+No automatic progression, chat announcements or remote grant interface.
+
+| Page | Keys |
+| --- | --- |
+| Glosario | ofrenda, amarre, mascara, palos, pase, poder |
+| Reglas | formar, disolver, suma, polaridad, mazo |
+| Pases | mano, palanca, apuntar, cruzar, alinear |
+| Suertes | suerte, ejemplo |
+
+The ordered Lua registry supplies the text, action labels and optional
+availability predicates. The mazo entry also requires a prepared pile.
+The Suertes example grants no game action. Verify menu visibility, private
+dialogs, seat swaps and reload in a separate physical TTS save before use.

@@ -1,3 +1,6 @@
+-- Loading the Poker Global must leave every native notebook page alone.
+local notebookTouched=false
+Notes=setmetatable({}, {__index=function() notebookTouched=true return function() return {} end end})
 OPERATIONS_TEST=true
 local function exercise(n)
     local f=dofile("tests/poker.lua")
@@ -105,3 +108,5 @@ end
 exercise(52)
 exercise(54)
 print("Native adoption passed")
+
+assert(not notebookTouched,"Poker accessed the Tomo notebook")

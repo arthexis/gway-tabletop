@@ -876,3 +876,92 @@ for n=2,10 do
 end
 caption(x,"[2]") -- Four tens, sum 40.
 print("Tomo five-card scoring passed")
+
+-- Notebook pages are seat-local launchers. Personalized text must never be
+-- persisted in Notes or sent to the chat, even before a seat-change callback.
+do
+    local alice,bob="76561198000000001","76561198000000002"
+    local tabs={{index=0,title="Reglas",color="Grey",body="manual"},
+                {index=1,title="Tomo · Pases",color="Red",body="privado"}}
+    local views,edit={},nil
+    local before=#chat
+    Notes={
+        getNotebookTabs=function() return copy(tabs) end,
+        addNotebookTab=function(t)
+            assert(t.color=="White" or t.color=="Blue")
+            t.index=#tabs
+            table.insert(tabs,t)
+            return t.index
+        end
+    }
+    function Player.getPlayers() return {Player.White,Player.Blue} end
+    for color,id in pairs({White=alice,Blue=bob}) do
+        local p=Player[color]
+        p.steam_id,p.seated=id,true
+        p.showInfoDialog=function(body) views[color]=body end
+        p.showInputDialog=function(_,_,cb) edit=cb end
+    end
+    scene,hand,whiteHand={},{},{}
+    onLoad("")
+    assert(#tabs==10)
+    tabs[3].body="anotación humana"
+    onPlayerConnect()
+    onPlayerChangeColor()
+    onPlayerDisconnect()
+    onLoad(onSave())
+    assert(#tabs==10 and tabs[1].body=="manual" and tabs[2].body=="privado" and tabs[3].body=="anotación humana")
+    local function read(color,title,needle)
+        views[color]=nil
+        menu["Tomo · "..title](color)
+        return views[color] and views[color]:find(needle,1,true)
+    end
+    local function grant(id,key)
+        edit=nil
+        menu["Administrar Tomo"]("White")
+        edit(id.." "..key,"White")
+    end
+    menu["Administrar Tomo"]("Blue")
+    assert(not edit)
+    for _,pair in ipairs({{"Glosario","palos","Daga"},{"Reglas","suma","42 menos"},
+        {"Pases","mano","Hacer una Ofrenda"},{"Suertes","ejemplo","Ejemplo ilustrativo"}}) do
+        local title,key,needle=table.unpack(pair)
+        assert(read("White",title,"Sin entradas"))
+        grant(alice,"+"..key)
+        grant(alice,"+"..key)
+        assert(read("White",title,needle))
+        assert(select(2,views.White:gsub(needle,""))==1)
+        assert(read("Blue",title,"Sin entradas"))
+        grant(alice,"-"..key)
+        assert(read("White",title,"Sin entradas"))
+    end
+    grant(alice,"+apuntar")
+    grant(bob,"+palanca")
+    grant(bob,"+mazo")
+    local state=onSave()
+    onLoad(state)
+    assert(read("White","Pases","Apuntar") and not read("White","Pases","Jalar"))
+    assert(read("Blue","Pases","Jalar la Palanca") and not read("Blue","Pases","Apuntar"))
+    assert(read("Blue","Reglas","Sin entradas"))
+    local c=card("JC",120,true)
+    state.piles={{x=120,y=1,z=0,step=0.06,cards={{guid=c.getGUID(),up=false,grid=true,snap=true,hands=true}}}}
+    onLoad(state)
+    assert(read("Blue","Reglas","Mazo preparado"))
+    act(c,"Extraer superior")
+    drain()
+    assert(read("Blue","Reglas","Sin entradas"))
+    menu["Administrar Tomo"]("White")
+    Player.White.steam_id,Player.Blue.steam_id=bob,alice
+    edit(bob.." +apuntar","White")
+    assert(read("White","Pases","Jalar") and not read("White","Pases","Apuntar"))
+    onPlayerChangeColor()
+    assert(read("Blue","Pases","Apuntar") and #tabs==10)
+    Player.Blue.steam_id=bob
+    assert(not read("White","Pases","Jalar") and not views.White)
+    Player.Blue.steam_id=""
+    assert(not read("Blue","Pases","Apuntar") and not views.Blue)
+    for _,t in ipairs(tabs) do
+        assert(not t.body:find("Jalar") and not t.body:find("Apuntar") and not t.body:find("7656119"))
+    end
+    assert(#chat==before+1) -- only the public deck extraction
+end
+print("Private Tomo notebook passed")

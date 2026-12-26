@@ -161,10 +161,138 @@ end
 
 -- Only completed actions with an agreed public name may reach chat.
 -- Internal tokens are not serialized and never contain a rank or hand data.
+-- Native pages belong to colors, including after a seat transfer. Keep
+-- identity-specific text out of Notes, even between a transfer and its callback.
+local pages={"Glosario","Reglas","Pases","Suertes"}
+-- Safe for any occupant. Never put unlocks, grants or game state here.
+local tutorial={
+    "Consulta los términos que conoces y sus definiciones.",
+    "Consulta las reglas disponibles en esta mesa.",
+    "Consulta cada acción disponible y el gesto para realizarla.",
+    "Consulta las condiciones, los gestos y los efectos disponibles."
+}
+local entries={
+    {1,"ofrenda","Ofrenda","Carta adoptada suelta en la mesa fuera de un Amarre válido. El contacto por sí solo no las agrupa."},
+    {1,"amarre","Amarre","Conjunto conectado de dos a cinco Materiales. El único Material boca abajo es el Misterio."},
+    {1,"mascara","Máscara","Amarre de tres Materiales con peón propio del color de su creador cuando se conoce."},
+    {1,"palos","Palos","♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo."},
+    {1,"pase","Pase","Acción que desplaza una carta."},
+    {1,"poder","Poder","Valor del Amarre calculado con los Materiales visibles alineados."},
+    {2,"formar","Formación","Suelta una carta boca abajo tocando de una a cuatro Ofrendas visibles conectadas. Si la colocación pública es inválida, solo se revela la carta colocada."},
+    {2,"disolver","Disolución","Revelar el Misterio o devolverlo oculto a la mano deja los demás Materiales como Ofrendas. Las cartas reveladas no vuelven a la mano ni se ocultan."},
+    {2,"suma","Cálculo","Suma todos los visibles alineados. Del 2 al 10 usa el valor impreso, J/Q/K valen 10 y Joker 0. Cuenta los Ases como 1 y suma 10 si no pasas de 21. Si superas 21, usa 42 menos la suma."},
+    {2,"polaridad","Polaridad","Cada Material cruzado sale de la suma. Aporta su palo una vez o dos si es Noble. Un Misterio o Joker cruzado aporta ★. Sin cruces está Pasivo, con alguno está Activo y Cruzado, con solo uno alineado está Totalmente Cruzado."},
+    {2,"mazo","Mazo preparado","Al barajar se oculta la superior revelada temporalmente. Las insertadas boca arriba quedan visibles al fondo. Draw Hand completa hasta cinco sin saltar una superior visible.",function() return #piles>0 end},
+    {3,"mano","Hacer una Ofrenda","Coloca una carta visible de tu mano en la mesa como Ofrenda."},
+    {3,"palanca","Jalar la Palanca","Extrae una carta directamente del mazo y déjala en la mesa como Ofrenda."},
+    {3,"apuntar","Apuntar","Suelta el peón de tu Máscara sobre una Ofrenda visible u otro Amarre. Devuélvelo al origen para dejar de apuntar."},
+    {3,"cruzar","Cruzar","En el menú del Material, gíralo 90°. Debe quedar al menos uno alineado."},
+    {3,"alinear","Alinear","En el menú de un Material, alinea todo el Amarre y elimina las polaridades."},
+    {4,"suerte","Suerte","Acción compleja que mueve varias cartas. Sus condiciones, gesto y efecto se definen para cada caso."},
+    {4,"ejemplo","Ejemplo ilustrativo sin efecto de juego","Imagina desplazar varias cartas con un solo gesto. Este ejemplo no habilita ninguna acción."}
+}
+local byId={}
+for _,entry in ipairs(entries) do
+    assert(not byId[entry[2]])
+    byId[entry[2]]=entry
+end
 local vocabulary={
-    Pase={hand={offering="Hacer una Ofrenda"},deck={offering="Jalar la Palanca"}},
+    Pase={hand={offering=byId.mano[3]},deck={offering=byId.palanca[3]}},
     Suerte={}
 }
+local grants={}
+local function validAccount(id)
+    return type(id)=="string" and #id==17 and id:match("^7656119%d+$")
+end
+local function account(color)
+    if color=="Grey" or color=="Black" or not Player.getPlayers then return end
+    local p=Player[color]
+    if not p or not p.seated or not validAccount(p.steam_id) then return end
+    local found=false
+    for _,v in ipairs(Player.getPlayers()) do
+        if v.steam_id==p.steam_id or v.color==color then
+            if found or v.color~=color or v.steam_id~=p.steam_id then return end
+            found=true
+        end
+    end
+    if found then return p.steam_id end
+end
+
+local function restoreGrants(saved)
+    if type(saved)~="table" then return end
+    for id,flags in pairs(saved) do
+        if validAccount(id) and type(flags)=="table" then
+            for key,on in pairs(flags) do
+                if on==true and byId[key] then
+                    grants[id]=grants[id] or {}
+                    grants[id][key]=true
+                end
+            end
+        end
+    end
+end
+
+local function readPage(color,page)
+    local id=account(color)
+    if not id then return end
+    local lines={pages[page]}
+    for _,e in ipairs(entries) do
+        if e[1]==page and grants[id] and grants[id][e[2]] and (not e[5] or e[5]()) then
+            table.insert(lines,e[3].." — "..e[4])
+        end
+    end
+    if #lines==1 then table.insert(lines,"Sin entradas disponibles.") end
+    if account(color)==id then Player[color].showInfoDialog(table.concat(lines,"\n\n")) end
+end
+
+local function managePages(color)
+    local host=account(color)
+    if not host or not Player[color].host then return end
+    Player[color].showInputDialog("SteamID64 y +clave o -clave","",function(value,caller)
+        if caller~=color or account(color)~=host or not Player[color].host or type(value)~="string" then return end
+        local id,sign,key=value:match("^(%d+)%s+([+-])([a-z]+)$")
+        if not validAccount(id) or not byId[key] then
+            return Player[color].showInfoDialog("Identidad o clave no válida.")
+        end
+        grants[id]=grants[id] or {}
+        grants[id][key]=sign=="+" or nil
+        Player[color].showInfoDialog("Permiso actualizado.")
+    end)
+end
+
+-- No readback of human content into the game. A matching title reserves
+-- that slot even if the owner edited its body. Never edit or remove tabs.
+local function ensurePages()
+    if not Notes or not Player.getPlayers then return end
+    local slots={}
+    for _,tab in pairs(Notes.getNotebookTabs()) do
+        slots[tab.color]=slots[tab.color] or {}
+        slots[tab.color][tab.title]=true
+    end
+    for _,p in ipairs(Player.getPlayers()) do
+        local color=p.color
+        if account(color) then
+            slots[color]=slots[color] or {}
+            for page,title in ipairs(pages) do
+                local name="Tomo · "..title
+                if not slots[color][name] then
+                    local body="El Tomo del Poder\n"..tutorial[page].."\nMenú de mesa → "..name..
+                        "\nConsulta privada según tu cuenta y las reglas activas. Vuelve a abrir para actualizar."
+                    local index=Notes.addNotebookTab({title=name,color=color,body=body})
+                    if index==-1 then return end
+                    slots[color][name]=true
+                end
+            end
+        end
+    end
+end
+local function refreshSeats()
+    local ok=pcall(ensurePages)
+    if not ok then log("Tomo: Notebook no disponible.") end
+end
+function onPlayerConnect() refreshSeats() end
+function onPlayerDisconnect() refreshSeats() end
+
 local origins={}
 local characters={}
 local rankNames={A="As",["2"]="Dos",["3"]="Tres",["4"]="Cuatro",["5"]="Cinco",
@@ -524,7 +652,7 @@ local function pointPawn(g,pawn,color)
         g.target_type,g.target_id=nil,nil
     elseif target and (target~=g.target_type or id~=g.target_id) then
         g.target_type,g.target_id=target,id
-        printToAll(displayName(color)..": Apuntar → "..label)
+        printToAll(displayName(color)..": "..byId.apuntar[3].." → "..label)
     end
     placePawn(g,pawn)
 end
@@ -1070,7 +1198,7 @@ installMenu=function(g,i,o,current)
     action("Nombrar Amarre",function(_,color) nameGroup(g,color) end)
     action("Consultar Poder",function(s,color) printToColor(s.text,color) end)
     if current and not current.fully_crossed and sameAngle(o.getRotation().y,g.yaw) then
-        action("Cruzar",function(s,color)
+        action(byId.cruzar[3],function(s,color)
             if not sameAngle(o.getRotation().y,g.yaw) then return printToColor("Ya está cruzada.",color) end
             if s.aligned==1 then return printToColor("Debe quedar una carta alineada.",color) end
             turn(o,g.yaw+90)
@@ -1078,7 +1206,7 @@ installMenu=function(g,i,o,current)
         end)
     end
     if current and current.crossed then
-        action("Alinear",function(s)
+        action(byId.alinear[3],function(s)
             for _,card in ipairs(s.cards) do turn(card,g.yaw) end
             labelGroup(g)
         end)
@@ -1159,7 +1287,7 @@ function onChat(message,sender)
     return false
 end
 
-function onPlayerChangeColor() pending=nil end
+function onPlayerChangeColor() pending=nil refreshSeats() end
 
 function tryObjectEnterContainer(container,object)
     if pawnOwner(object) then return false end
@@ -1360,7 +1488,7 @@ local function restorePiles(saved)
 end
 
 function onSave()
-    return JSON.encode({version=1,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
+    return JSON.encode({version=1,notebook=grants,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
 end
 
 local function validSave(data)
@@ -1387,6 +1515,12 @@ local function validSave(data)
 end
 
 function onLoad(saved)
+    grants={}
+    for page,title in ipairs(pages) do
+        addContextMenuItem("Tomo · "..title,function(color) readPage(color,page) end)
+    end
+    addContextMenuItem("Administrar Tomo",managePages)
+    refreshSeats()
     groups,owner,pending={},{},nil
     serial=0
     ink,shown,pen,ticks={},{},nil,0
@@ -1403,6 +1537,7 @@ function onLoad(saved)
     if not saved or saved=="" then return end
     local ok,data=pcall(JSON.decode,saved)
     if not ok or not validSave(data) then return end
+    restoreGrants(data.notebook)
     if type(data.characters)=="table" then
         for id,name in pairs(data.characters) do characters[id]=plainName(name) end
     end
