@@ -244,6 +244,54 @@ def check_snapshot(items, expected, reason):
     return live
 
 
+def confirmed_save(path, initial):
+    """Message 6 alone cannot identify a slot. Require a stable changed mtime."""
+    name, fingerprint, original, stamp = initial
+    stable = False
+    previous = None
+    for _ in range(100):
+        try:
+            info = path.stat()
+            current = (info.st_mtime_ns, info.st_size)
+        except (FileNotFoundError, PermissionError):
+            current = None  # replacement still in progress
+        if current and current[0] != stamp and current == previous:
+            stable = True
+            break
+        previous = current
+        time.sleep(0.1)
+    latest = saved(path)
+    failures = []
+    if latest[3] == stamp:
+        same = latest[1] == fingerprint
+        failures.append(f"unchanged mtime (bytes {'same' if same else 'changed'})")
+    elif not stable or (latest[3], path.stat().st_size) != current:
+        failures.append("unstable file")
+    if latest[0] != name:
+        failures.append("SaveName changed")
+    # Compare the two JSON saves exactly. Editor omissions are not proof
+    # that a change on disk is safe to discard.
+    for guid in sorted(original.keys() | latest[2].keys()):
+        if guid not in original or guid not in latest[2]:
+            failures.append(f"GUID {guid} {'added' if guid in latest[2] else 'removed'}")
+            break
+        for field, a, b in zip(("Lua", "XML"), original[guid], latest[2][guid]):
+            if a == b:
+                continue
+            kind = "content"
+            if field == "Lua" and a == b + "\n":
+                kind = "lost final LF"
+            elif field == "XML" and not b and inert_ui(a):
+                kind = "lost comments/whitespace"
+            elif a.replace("\r\n", "\n") == b.replace("\r\n", "\n"):
+                kind = "line endings"
+            failures.append(f"GUID {guid} {field} {kind} {digest(a.encode())[:12]} -> {digest(b.encode())[:12]}")
+        if len(failures) >= 4:
+            break
+    require(not failures, "Save event received. " + ", ".join(failures))
+    return latest
+
+
 def update(args):
     target = pinned(args.to)
     revision, _, expected = TARGETS[args.to]
@@ -264,22 +312,19 @@ def update(args):
         if current == expected:
             print("Already current. No reload.")
             return
-        if not args.apply:
+        if not args.apply and not args.check_save:
             print("Dry run only. No backup, update or reload.")
             return
-        require(sys.stdin.isatty(), "Apply requires a local interactive terminal.")
+        require(sys.stdin.isatty(), "Manual save requires a local interactive terminal.")
         print("Save & Play discards unsaved changes. Close editors and stop play.")
         print("Save the current table over the selected local copy NOW (120 s).", flush=True)
         require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
-        for _ in range(40):
-            if path.stat().st_mtime_ns != stamp:
-                break
-            time.sleep(0.1)
-        latest = saved(path)
-        require(latest[3] != stamp and latest[0] == name and latest[2] == original,
-                "Wrong save, pending edits or unchanged file.")
+        latest = confirmed_save(path, (name, fingerprint, original, stamp))
         items = exchange(server)
         require(states(items) == baseline, "Table changed during save.")
+        if args.check_save:
+            print("Manual save verified. No backup, update or reload.")
+            return
         backup(name, latest[1], items, args.to, original["-1"])
         phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
         print("Confirm the same table, no pending edits and permission for Save & Play.")
@@ -306,6 +351,7 @@ def main(argv=None):
     parser.add_argument("--save", type=Path, required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dry-run", action="store_true")
+    group.add_argument("--check-save", action="store_true", help="Observe a manual save without reloading")
     group.add_argument("--apply", action="store_true")
     try:
         update(parser.parse_args(argv))
