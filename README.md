@@ -447,8 +447,8 @@ use Save & Play. This standalone mode has no Poker, Masters or MCP handler.
    Only the dropped card turns face up as an Ofrenda if it cannot form
    an Amarre on the public table. Hands, zones, piles and cards being
    manipulated are excluded. Check private chat for Poder.
-3. Right-click a Material for **Consultar Poder**, **Cruzar carta** (+90° once,
-   leave one aligned), **Alinear amarre** (all at once) or **Mover amarre**.
+3. Right-click a Material for **Consultar Poder**, **Cruzar** (+90° once,
+   leave one aligned), **Alinear** (all at once) or **Mover amarre**.
    For a move, ping empty table space with Tab at the destination of that
    member. Leave room for the entire group outside zones. Cancel with
    `!cancelar`. This translates locked cards together without pickup or snapping.
@@ -487,7 +487,16 @@ A crossed visible suited card contributes one suit symbol, or two for
 J/Q/K. Each crossed Joker or Misterio contributes exactly one ★. The
 Misterio's role alone determines its symbol. Symbols follow saved Material
 order (Misterio first), regardless of crossing order. Keep at least one
-Material aligned. **Alinear amarre** resets all polarities at once.
+Material aligned. **Alinear** resets all polarities at once.
+
+**Estado del Tomo** and the read-only Lua `tomoSnapshot().groups` derive
+state from live orientations. Pasivo means all three flags are false.
+At the first crossing, even a Misterio or Joker, both `active` and
+`crossed` become true. With exactly one aligned Material, `fully_crossed`
+is also true (Totalmente Cruzado). For a two-card Amarre this happens on
+its first crossing. **Cruzar** disappears on crossed cards and on the
+last aligned Material. **Alinear** remains available on every
+Material while any card is crossed. Alignment returns to Pasivo. No MCP endpoint is added.
 
 ### Pases y Suertes
 

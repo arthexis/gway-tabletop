@@ -417,7 +417,10 @@ local function inspect(g,creating)
         elseif #cards==5 then power="pendiente (suma "..power..")" end
     end
     local display=tostring(power)..table.concat(symbols)
+    if creating then aligned=#cards end
+    local crossed=aligned<#cards
     return {cards=cards,aligned=aligned,power=power,display=display,
+            active=crossed,crossed=crossed,fully_crossed=aligned==1,
             text="Poder: "..display.." | "..table.concat(labels,", ")}
 end
 
@@ -650,6 +653,7 @@ local function clearLabel(g)
     end
 end
 
+local installMenu
 local function labelGroup(g,retries)
     clearLabel(g)
     local state=inspect(g)
@@ -660,6 +664,7 @@ local function labelGroup(g,retries)
     end
     if not state or state.cards[2].is_face_down then return end
     local cards=state.cards
+    for i,o in ipairs(cards) do installMenu(g,i,o,state) end
     local caption=(g.name and (g.name.." ") or "").."["..state.display.."]"
     local left,right,back,top=math.huge,-math.huge,-math.huge,-math.huge
     for _,o in ipairs(cards) do
@@ -1049,6 +1054,11 @@ local function bind(g,i,o)
     if not o.is_face_down then remember(o) end
     o.setLock(true)
     o.use_grid,o.use_snap_points,o.use_hands=false,false,false
+    installMenu(g,i,o,nil)
+end
+
+installMenu=function(g,i,o,current)
+    local guid=g.items[i].guid
     o.clearContextMenu()
     local function action(label,fn)
         o.addContextMenuItem(label,function(color)
@@ -1061,16 +1071,20 @@ local function bind(g,i,o)
     end
     action("Nombrar Amarre",function(_,color) nameGroup(g,color) end)
     action("Consultar Poder",function(s,color) printToColor(s.text,color) end)
-    action("Cruzar carta",function(s,color)
-        if not sameAngle(o.getRotation().y,g.yaw) then return printToColor("Ya está cruzada.",color) end
-        if s.aligned==1 then return printToColor("Debe quedar una carta alineada.",color) end
-        turn(o,g.yaw+90)
-        labelGroup(g)
-    end)
-    action("Alinear amarre",function(s)
-        for _,card in ipairs(s.cards) do turn(card,g.yaw) end
-        labelGroup(g)
-    end)
+    if current and not current.fully_crossed and sameAngle(o.getRotation().y,g.yaw) then
+        action("Cruzar",function(s,color)
+            if not sameAngle(o.getRotation().y,g.yaw) then return printToColor("Ya está cruzada.",color) end
+            if s.aligned==1 then return printToColor("Debe quedar una carta alineada.",color) end
+            turn(o,g.yaw+90)
+            labelGroup(g)
+        end)
+    end
+    if current and current.crossed then
+        action("Alinear",function(s)
+            for _,card in ipairs(s.cards) do turn(card,g.yaw) end
+            labelGroup(g)
+        end)
+    end
     action("Mover amarre",function(_,color)
         pending={group=g,index=i,color=color}
         printToColor("Señala con Tab el destino vacío de esta carta. !cancelar para cancelar.",color)
@@ -1269,6 +1283,22 @@ function onObjectDrop(color,o)
     Wait.frames(function() settle(90) end,2)
 end
 
+-- Public Lua projection only. Do not return object handles or raw card IDs.
+function tomoSnapshot()
+    local snapshot={groups={},loading=loading}
+    if not loading then
+        for _,g in ipairs(groups) do
+            local s=inspect(g)
+            if s then
+                table.insert(snapshot.groups,{id=g.id,name=g.name,kind=kind(g),
+                    size=#s.cards,aligned=s.aligned,power=s.power,display=s.display,
+                    active=s.active,crossed=s.crossed,fully_crossed=s.fully_crossed})
+            end
+        end
+    end
+    return snapshot
+end
+
 local function status(color)
     if not Player[color].host then return end
     if loading then return printToColor("Preparando mazo.",color) end
@@ -1277,7 +1307,10 @@ local function status(color)
         local s=inspect(g)
         if s then
             for _,o in ipairs(s.cards) do material[o]=true end
-            table.insert(lines,kind(g)..(g.name and " · "..g.name or "").." · Materiales "..#s.cards.." · "..s.text)
+            local state=s.fully_crossed and "Activo · Totalmente Cruzado"
+                or (s.crossed and "Activo · Cruzado" or "Pasivo")
+            table.insert(lines,kind(g)..(g.name and " · "..g.name or "").." · "..state..
+                " · Materiales "..#s.cards.." · "..s.text)
         end
     end
     local seen,out=inventory(),0
