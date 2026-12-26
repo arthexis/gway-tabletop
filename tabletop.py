@@ -21,11 +21,12 @@ LIMIT = 16 * 1024 * 1024
 TARGETS = {
     "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
               "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
-    "tomo": ("33983c5ef4d50789b7d233d36ab99db8e0ad48fa", "lua/Tomo.lua",
-             "4c60b611f39272aab8489aef02717d5d9959fae1d17e40e61c853c0586e71b2f"),
+    "tomo": ("70aaa6104a30d4f5c28e100a87a79a41382562dc", "lua/Tomo.lua",
+             "d46d938ae01b83551dfe86b5d05bcdd4658bd9cb3115cad152e1049ac4cc90e1"),
 }
 # Only known Poker sources can migrate to Tomo. Never discard a Tomo state.
 SOURCES = {
+    "4c60b611f39272aab8489aef02717d5d9959fae1d17e40e61c853c0586e71b2f": "tomo",  # 33983c5
     "f3197de40c24de1aea5c706112abfb9760b848df5c125f75b2cca0617ddc4bb7": "tomo",  # b2b92a7
     "c9f01f62fd0f90703f9c3738e306f03a48e464d1b14f314330bd2991d372ca11": "tomo",  # 1b4ee38
     "b9d5bd820cae0c0eacc17afec8d6ee00e512c7a59e2b59c47d5fa4b54c40bda5": "tomo",  # 29331a6
@@ -161,25 +162,41 @@ def receive(server, timeout, *, allow_print=True):
         require(time.monotonic() < deadline, "TTS callback timeout.")
 
 
-def quiet(server, seconds=0):
+def editor_frame(server, timeout, notice=None, *, allow_print=True):
+    frame = receive(server, timeout, allow_print=allow_print)
+    if notice is not None and frame["messageID"] == 6:
+        require(not notice and "scriptStates" not in frame, "Conflicting save during reload.")
+        notice.append(True)
+        return None
+    return frame
+
+
+def quiet(server, seconds=0, notice=None):
     deadline = time.monotonic() + seconds
     for _ in range(100):
         if not select.select([server], [], [], max(0, deadline - time.monotonic()))[0]:
             return
-        require(receive(server, 1, allow_print=False)["messageID"] == 2,
+        frame = editor_frame(server, 1, notice, allow_print=False)
+        require(frame is None or frame["messageID"] == 2,
                 "Unexpected editor traffic or table change.")
     raise Stop("Editor is busy.")
 
 
-def exchange(server, replacement=None):
-    quiet(server)
+def exchange(server, replacement=None, *, notice=None):
+    quiet(server, notice=notice if replacement is None else None)
     packet = {"messageID": 0}
     if replacement is not None:
         packet = {"messageID": 1, "scriptStates": [replacement]}
     with socket.create_connection((bridge.HOST, bridge.GAME_PORT), timeout=5) as client:
         client.sendall(json.dumps(packet, ensure_ascii=False).encode("utf-8"))
-    frame = receive(server, 30 if replacement else 8)
-    require(frame["messageID"] == 1, "Unexpected response to editor request.")
+    deadline = time.monotonic() + (30 if replacement else 8)
+    while True:
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "TTS callback timeout.")
+        frame = editor_frame(server, remaining, notice)
+        if frame is not None:
+            break
+    require(frame["messageID"] == 1, f"Unexpected editor callback ID {frame['messageID']}.")
     return frame.get("scriptStates")
 
 
@@ -339,10 +356,16 @@ def update(args):
         updated = {**original, "-1": (target, ui)}
         replacement = dict(name="Global", guid="-1", script=target, ui=ui)
         try:
-            callback = check_snapshot(exchange(server, replacement), updated,
+            notice = []
+            callback = check_snapshot(exchange(server, replacement, notice=notice), updated,
                                       "Reload callback did not match the reviewed scripts/XML.")
-            require(states(exchange(server)) == callback, "Global readback mismatch.")
-            quiet(server, 1)
+            require(states(exchange(server, notice=notice)) == callback, "Global readback mismatch.")
+            quiet(server, 1, notice)
+            if notice:
+                disk = saved(path)
+                require(disk[0] == name and disk[2] == updated and disk == saved(path),
+                        "Reload save notification without matching updated file.")
+                quiet(server)
         except (Stop, OSError, KeyboardInterrupt) as exc:
             raise Stop(f"Reload unverified. Inspect TTS before retrying. {exc}") from None
         print("Verified Global SHA-256", expected)
