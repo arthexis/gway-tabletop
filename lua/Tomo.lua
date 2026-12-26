@@ -202,7 +202,7 @@ end
 -- Only completed actions with an agreed public name may reach chat.
 -- Internal tokens are not serialized and never contain a rank or hand data.
 local vocabulary={
-    Pase={hand={offering="Hacer una Ofrenda",transfer="Forjar un Pacto"},deck={offering="Tentar el Velo"}},
+    Pase={pawn={point="Apuntar"},hand={offering="Hacer una Ofrenda",transfer="Forjar un Pacto"},deck={offering="Tentar el Velo"}},
     Suerte={deck={amarre="Jalar la Palanca"}}
 }
 local origins={}
@@ -641,7 +641,7 @@ local function pointPawn(g,pawn,color)
         g.target_type,g.target_id=nil,nil
     elseif target and (target~=g.target_type or id~=g.target_id) then
         g.target_type,g.target_id=target,id
-        printToAll(displayName(color)..": Apuntar → "..label)
+        printToAll(displayName(color)..": "..vocabulary.Pase.pawn.point.." → "..label)
     end
     placePawn(g,pawn)
 end

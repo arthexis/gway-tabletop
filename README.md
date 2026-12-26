@@ -582,7 +582,9 @@ Material while any card is crossed. Alignment returns to Pasivo. No MCP endpoint
 
 ### Pases y Suertes
 
-A Pase typically moves one card. A Suerte combines several Pases. Wait
+A Pase is a rule-recognized movement of a card or another game component.
+**Apuntar** moves a Máscara pawn to a valid new target. Free dragging
+alone does not qualify. A Suerte combines several Pases. Wait
 for the final settled destination before publishing a single receipt.
 
 - **Hacer una Ofrenda** is a play from the actor's own hand to a new public face-up Ofrenda.
