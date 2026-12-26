@@ -470,10 +470,11 @@ Use **Liberar Amarre inválido** only for recovery after a manual disruption.
 and Poker AD as AV (As de Velo). Poder follows Blackjack for upright visible
 Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
 Start all aces at 1 and promote one to 11 if doing so keeps the sum at
-or below 21. For a four-card Amarre (three visible
-Materiales), a minimum sum above 21 gives 21 minus twice the excess.
-For example, 25 gives 13. Five-card excesses display the pending rule and
-visible sum until the scoring rule is confirmed. A Misterio contributes no numeric value. Physical Windows checks remain pending.
+or below 21. Every Amarre counts all aligned visible Materiales. If the minimum
+sum exceeds 21, Poder is `21 - 2 * (sum - 21)`. In a five-card Amarre,
+10 + 10 + 5 + 4 gives 5 and A + 10 + 5 + 4 gives 20. Crossing a Material
+recalculates both ace values and the penalty from scratch. Pending a ruling
+on a lower bound, the literal formula gives −1 through −17 for sums 32–40. A Misterio contributes no numeric value. Physical Windows checks remain pending.
 
 ### Poder polarizado
 

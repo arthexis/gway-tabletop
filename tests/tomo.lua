@@ -113,7 +113,7 @@ assert(create({a,b})=="")
 act(b,"Revelar Misterio")
 assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands and not b.is_face_down)
 local result=create({e,d,c,b,a})
-assert(result:find("Poder: pendiente (suma 22) ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
+assert(result:find("Poder: 19 ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
 assert(not result:find("KD") and not result:find("KV"))
 for _,o in ipairs({b,a,c,d}) do act(o,"Cruzar") end
 assert(not e.menu["Cruzar"])
@@ -655,7 +655,7 @@ for _,case in ipairs({
     {{"AS","AH"},12}, {{"AS","AD","9C"},21}, {{"AC","KH"},21},
     {{"AS","AH","JD"},12}, {{"JH","QC","KS"},3},
     {{"10S","6D","5H"},21}, {{"10S","6D","6H"},19}, {{"10S","9D","6H"},13},
-    {{"9H","8D","6S","AC"},"pendiente (suma 24)"},
+    {{"9H","8D","6S","AC"},15},
     {{"5D","6S"},11},
 }) do
     scene,hand,whiteHand={},{},{}
@@ -852,3 +852,26 @@ for n=2,5 do
     assert(tomoSnapshot().groups[1].display:find("★",1,true))
 end
 print("Tomo crossing states passed")
+
+-- Five cards: every aligned visible Material counts, even above 21.
+x=polarized({"KS","10C","10D","5H","4S"})
+caption(x,"[5]")
+tap(x,5)
+caption(x,"[13♠]")
+tap(x,4)
+caption(x,"[20♥♠]")
+onLoad(onSave())
+caption(x,"[20♥♠]")
+act(x[1],"Alinear")
+caption(x,"[5]")
+x=polarized({"KS","AC","10D","5H","4S"})
+caption(x,"[20]")
+tap(x,3)
+caption(x,"[20♦]") -- Ace now counts as eleven.
+for n=2,10 do
+    x=polarized({"KS","10C","10D","10H",n.."S"})
+    local expected=21-2*(30+n-21)
+    assert(tomoSnapshot().groups[1].power==expected)
+    caption(x,"["..expected.."]")
+end
+print("Tomo five-card scoring passed")

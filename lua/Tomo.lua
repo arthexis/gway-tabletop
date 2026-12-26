@@ -412,10 +412,8 @@ local function inspect(g,creating)
     if creating and not connected(cards) then return nil,"Las cartas deben tocarse en un conjunto conectado." end
     -- All aces start at one. At most one can be promoted without exceeding 21.
     if ace and power+10<=21 then power=power+10 end
-    if power>21 then
-        if #cards==4 then power=21-2*(power-21)
-        elseif #cards==5 then power="pendiente (suma "..power..")" end
-    end
+    -- Apply the literal penalty to the entire aligned sum, without a zero floor.
+    if power>21 then power=21-2*(power-21) end
     local display=tostring(power)..table.concat(symbols)
     if creating then aligned=#cards end
     local crossed=aligned<#cards
