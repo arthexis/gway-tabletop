@@ -868,7 +868,32 @@ do
         for i,v in ipairs(scene) do if o==v then table.remove(scene,i) return end end
         error("missing object")
     end
+local native = {
+    [0]="KC","QC","JC","AC","10C","KD","QD","JD","AD","10D",
+    "9C","8C","7C","6C","5C","9D","8D","7D","6D","5D",
+    "4C","3C","2C","3D","2D","4D","5S","4S","3S","2S",
+    "KH","QH","JH","AH","10H","KS","QS","JS","AS","10S",
+    "9H","8H","7H","6H","5H","9S","8S","7S","6S","4H","3H","2H"
+}
+    function Player.Blue.getHandTransform() return {position={x=-70,z=0},scale={x=7,z=3}} end
+    local dialogs={}
     local function enable(o)
+        function o.getData()
+            if o.type=="Deck" then
+                local data={Name="Deck",GUID=o.getGUID(),ContainedObjects={}}
+                for i,v in ipairs(o.contents) do data.ContainedObjects[i]=v.getData() end
+                return data
+            end
+            local number=52
+            for n,id in pairs(native) do if o.id==id then number=n end end
+            return {Name="Card",GUID=o.getGUID(),CardID=number}
+        end
+        function o.setVectorLines(lines) o.lines=lines end
+        function o.getVectorLines() return o.lines or {} end
+        function o.destruct()
+            remove(o)
+            for i,v in ipairs(whiteHand) do if v==o then table.remove(whiteHand,i) end end
+        end
         function o.addToPlayerSelection(color) table.insert(selected,o) end
         function o.putObject(other,index)
             assert(index==0 and (not o.locked or tryObjectEnterContainer(o,other)))
@@ -929,6 +954,9 @@ do
         menu["Armar el Mazo"](color)
         drain()
     end
+    for _,color in ipairs({"White","Blue"}) do
+        Player[color].showInputDialog=function(_,_,cb) dialogs[color]=cb end
+    end
     local d,e=deck(0),deck(50)
     arm(d,"White")
     arm(e,"Blue")
@@ -943,7 +971,8 @@ do
     Player.White.steam_id,Player.Blue.steam_id=bob,alice
     onPlayerChangeColor()
     arm(e,"Blue")
-    assert(msg:find("Ya usaste") and #chat==2)
+    assert(dialogs.Blue and #chat==2)
+    dialogs.Blue("","Blue")
     Player.White.steam_id,Player.Blue.steam_id=alice,bob
     local hidden=enable(card("9H",20,true))
     local first=enable(card("2S",22))
@@ -961,10 +990,15 @@ do
     assert(upper.contents[1]==hidden and upper.is_face_down)
     assert(lower.contents[1]==second and lower.contents[2]==first)
     assert(lower.sticky and not lower.is_face_down and not lower.use_hands)
-    function Player.White.clearSelectedObjects() selected={} end
-    menu["Seleccionar mi mazo"]("White")
-    assert(#selected==2 and selected[1]==lower and selected[2]==upper)
-    assert(onPlayerAction(Player.White,Player.Action.PickUp,selected))
+    assert(not menu["Seleccionar mi mazo"])
+    lower.p.x=-25
+    onObjectDrop("White",lower)
+    drain()
+    assert(lower.p.x==-25)
+    upper.p.x=-16
+    onObjectDrop("White",upper)
+    drain()
+    assert(lower.p.x==-16 and upper.p.y>lower.p.y)
     assert(not tryObjectEnterContainer(upper,lower))
     assert(upper.p.y>lower.p.y and not upper.locked and not lower.locked)
     onLoad(onSave())
@@ -975,7 +1009,7 @@ do
     remove(e)
     onLoad(onSave())
     arm(upper,"Blue")
-    assert(msg:find("Ya usaste") and #chat==2 and not onSave().arms[bob].down)
+    assert(msg:find("bloqueado") and #chat==2 and not onSave().arms[bob].down)
     scene={}
     local old={x=0,z=0,y=1,step=0.053,cards={}}
     local list={}
@@ -990,9 +1024,174 @@ do
     arm(list[1],"White")
     r=onSave().arms[alice]
     assert(not r.failed and not pile() and #scene==2,msg)
-    assert(onSave().ink[list[2].getGUID()..":3D"])
+    assert(onSave().ink["tomo/"..r.family.."/2"])
     upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(r.up)
     assert(upper.contents[1]==list[1] and upper.contents[2]==list[3])
     assert(lower.contents[1]==list[2] and lower.contents[2]==list[4])
-    print("Native split piles and account limits passed")
+
+    scene,whiteHand,hand,chat={},{},{},{}
+    onLoad("")
+    local fault,spawnCount=nil,0
+    function spawnObjectData(args)
+        spawnCount=spawnCount+1
+        if fault=="spawn" then error("engine fault") end
+        local fresh
+        for i=#args.data.ContainedObjects,1,-1 do
+            local id=args.data.ContainedObjects[i].GMNotes:match("^gway:poker:(.+)$")
+            local o=enable(card(id,args.position.x,true))
+            fresh=fresh and fresh.putObject(o,0) or o
+        end
+        fresh.p=args.position
+        if fault=="wrong" then fresh.contents[1].id="KS" end
+        args.callback_function(fresh)
+        return fresh
+    end
+    local function reset()
+        dialogs.White=nil
+        menu["Armar el Mazo"]("White")
+        assert(dialogs.White,msg)
+        return dialogs.White
+    end
+    local function draw(o,x)
+        return o.takeObject({index=0,position={x=x,y=1,z=0},rotation={x=0,y=0,z=180}})
+    end
+    local function currentDeck(id) return getObjectFromGUID(onSave().arms[id].down) end
+    local a,b=deck(0),deck(50)
+    arm(a,"White")
+    arm(b,"Blue")
+    local saved=onSave()
+    local ak="tomo/"..saved.arms[alice].family.."/1"
+    local bk="tomo/"..saved.arms[bob].family.."/1"
+    saved.ink[ak]={{{x=11,z=0},{x=12,z=0}}}
+    saved.ink[bk]={{{x=21,z=0},{x=22,z=0}}}
+    onLoad(saved)
+    reset()("","White")
+    assert(spawnCount==0 and #scene==2)
+    local stale=reset()
+    onPlayerChangeColor()
+    stale("REINICIAR","White")
+    stale=reset()
+    onLoad(onSave())
+    stale("REINICIAR","White")
+    stale=reset()
+    a.shuffle()
+    stale("REINICIAR","White")
+    assert(spawnCount==0 and #scene==2)
+    local held=draw(a,10)
+    whiteHand={held}
+    fault="spawn"
+    reset()("REINICIAR","White")
+    assert(#scene==3 and #whiteHand==1 and onSave().arms[alice].generation==1)
+    fault="wrong"
+    reset()("REINICIAR","White")
+    assert(#scene==3 and #whiteHand==1 and currentDeck(bob)==b)
+    fault=nil
+    local ok=reset()
+    ok("REINICIAR","White")
+    ok("REINICIAR","White")
+    assert(spawnCount==3 and #scene==2 and #whiteHand==0 and currentDeck(bob)==b,msg)
+    saved=onSave()
+    assert(saved.arms[alice].generation==2 and saved.arms[bob].generation==1)
+    assert(saved.ink[ak][1][1].x==11 and saved.ink[bk][1][1].x==21)
+    onLoad(saved)
+    local fresh=currentDeck(alice)
+    fresh.shuffle()
+    local released=draw(fresh,14)
+    local marked=currentDeck(alice)
+    onLoad(onSave())
+    assert(marked.is_face_down and #marked.getVectorLines()==0)
+    marked.flip()
+    for i=1,15 do onUpdate() end
+    assert(marked.getVectorLines()[1].points[1].x==11)
+    local foreign=draw(b,16)
+    foreign.flip()
+    released.p.x=18
+    marked.p.x=42
+    onObjectDrop("White",released)
+    drain()
+    assert(#onSave().groups==1)
+    dialogs.White=nil
+    menu["Armar el Mazo"]("White")
+    assert(not dialogs.White and #scene==4 and #onSave().groups==1)
+    scene,whiteHand,hand={},{},{}
+    onLoad("")
+
+    local dup=enable(card("7S",0,true)).putObject(enable(card("7S",0,true)),0)
+    dup=dup.putObject(enable(card("JOKER_RED",0,true)),0)
+    dup=dup.putObject(enable(card("JOKER_BLACK",0,true)),0)
+    arm(dup,"White")
+    saved=onSave()
+    local family="tomo/"..saved.arms[alice].family.."/"
+    for i=1,4 do saved.ink[family..i]={{{x=i,z=0},{x=i+1,z=0}}} end
+    onLoad(saved)
+    reset()("REINICIAR","White")
+    onLoad(onSave())
+    fresh=currentDeck(alice)
+    assert(fresh.contents[1].id=="JOKER_BLACK" and fresh.contents[2].id=="JOKER_RED")
+    for i,v in ipairs(fresh.contents) do
+        assert(onSave().arms[alice].slots[v.getGUID()]==i and onSave().ink[family..i][1][1].x==i)
+    end
+    fresh.destruct=function() error("retirement failed") end
+    reset()("REINICIAR","White")
+    assert(not onSave().arms[alice].reset and #scene==1)
+    local loose=draw(fresh,25)
+    loose.destruct=function() error("second retirement failed") end
+    fresh.destruct=function() remove(fresh) end
+    reset()("REINICIAR","White")
+    local blocked=onSave()
+    assert(blocked.arms[alice].reset.retiring)
+    onLoad(blocked)
+    dialogs.White=nil
+    menu["Armar el Mazo"]("White")
+    assert(not dialogs.White and #scene==2)
+    print("Generation reset and persistent ink passed")
+    scene,hand,whiteHand,chat={},{},{},{}
+    onLoad("")
+    local one,two=deck(0),deck(50)
+    one=one.putObject(enable(card("9C",0,true)),0)
+    two=two.putObject(enable(card("9C",50,true)),0)
+    one.p.x,two.p.x=0,50
+    arm(one,"White")
+    arm(two,"Blue")
+    local ca,cb=draw(one,17),draw(two,25)
+    ca.flip()
+    cb.flip()
+    local private=draw(two,29)
+    private.flip()
+    hand={private}
+    local other=card("JH",37)
+    local lone=enable(card("4H",44,true))
+    local visible=enable(card("AD",46))
+    onObjectDrop("White",lone)
+    drain()
+    assert(#onSave().groups==1)
+    local mark="tomo/"..onSave().arms[alice].family.."/1"
+    local st=onSave()
+    st.ink[mark]={{{x=4,z=0},{x=5,z=0}}}
+    onLoad(st)
+    menu["Limpiar la Mesa"]("Blue")
+    assert(not onSave().arms[alice].up)
+    menu["Limpiar la Mesa"]("White")
+    drain()
+    assert(onSave().arms[alice].up==ca.getGUID() and onSave().arms[bob].up==cb.getGUID())
+    assert(hand[1]==private and private.p.x==29 and other.p.x==37)
+    assert(#onSave().groups==1 and onSave().ink[mark][1][1].x==4)
+    onLoad(onSave())
+    assert(ca.p.x==0 and cb.p.x==50)
+    ca.p.x=-25
+    local hover=Player.White.getHoverObject
+    act(visible,"Devolver amarre")
+    onChat("!orden 12",Player.White)
+    Player.White.getHoverObject=function() return visible end
+    onScriptingButtonDown(3,"White")
+    Player.White.getHoverObject=function() return one end
+    onScriptingButtonUp(3,"White")
+    Player.White.getHoverObject=hover
+    drain()
+    assert(#onSave().groups==0 and currentDeck(alice).contents[1]==lone,msg)
+    local well=getObjectFromGUID(onSave().arms[alice].up)
+    assert(well.contents[1]==visible and well.contents[2]==ca and well.p.x==0)
+    assert(cb.p.x==50 and private.p.x==29)
+    print("Owner routing, cleanup and assembly passed")
+
 end

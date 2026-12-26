@@ -656,24 +656,46 @@ Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
 
 In a **separate saved copy**, sit at a player color and box-select one
 resting, face-down, adopted standard deck. In the table menu choose **Armar
-el Mazo**. This initial Suerte registers the existing Deck in place. Each
-Steam account can use it once per saved game, even after switching seats,
-losing the deck or reloading. A shared menu cannot hide it per player.
-Repeat attempts get a private refusal. No Steam identity means no registration.
-Use physically distinct adopted cards with unique GUIDs.
+el Mazo**. This initial Suerte registers the existing Deck in place. The first use binds
+verified native CardIDs and original card slots to a seated Steam account.
+Keep a clean save. Unverifiable templates and identities are rejected.
+
+**Repeat Armar el Mazo** without selecting a replacement. Type REINICIAR in
+the private dialog to retire the registered generation, including the original
+adopted cards on the first reset, and create a clean face-down native Deck.
+Blank input cancels. Leave space five units left or right of the original
+position. The template and stroke keys survive. Physical GUIDs are replaced.
+Each slot is distinct, including identical faces and the two Joker identities.
+The template contains native CardIDs and logical identities only. A reset
+never copies scripts, arbitrary assets or live card artwork.
+
+The script checks the account, current generation, card order, poses, zones,
+group ownership, hand and stroke revisions before staging and before retirement.
+It refuses mixed groups, foreign hands, missing cards, unknown additions and
+older registrations without a verified template. Resolve these safely first.
+Do not interact or save during reset. A failed stage leaves the prior generation
+intact. TTS has no atomic batch deletion. An interrupted retirement blocks
+another generation. Reload the last clean save to recover. Keep saves private.
 
 - Draw, pick up, move and shuffle the face-down Deck using TTS controls.
   Keep the face-up lower lane separate when shuffling. Its cards retain
   their relative order. Take the upper deck off to access or separate the
   lower one. Native decks have no scripted temporary reveal or bulk
   extraction menu. Native drawing does not enforce a hand size.
-- Choose **Seleccionar mi mazo** and move the resulting native selection
-  together. The bottom also uses [sticky](https://api.tabletopsimulator.com/object/).
-  Sticky is directional. Lifting only the top is not a promise of joint
-  movement. Never press G to combine the lanes. Do not split or clone them,
-  edit GUIDs or manually merge foreign cards.
+- The upper face-down **Mazo** (the narrator's **Tomo**) and lower
+  face-up **Pozo** can be separated. Dropping your Mazo on clear public
+  tabletop brings its own Pozo underneath once both settle. Obstructions
+  can prevent assembly. The Pozo uses native Sticky. Avoid G, cloning,
+  splitting and manual merges between accounts.
+- **Limpiar la Mesa** is host-only. Free, settled, visible registered
+  Ofrendas go to their original owner's Pozo, created if needed. Ambiguous
+  ownership, private zones, hands, active groups, unverified lanes and
+  blocked destinations are skipped. Within a batch the original template
+  order is used for reproducibility. No automatic category is assigned.
 - Host: use **Devolver amarre** on a Material, enter e.g. `!orden 312`
-  for three cards and ping a registered lane with Tab. Use **Insertar
+  for three cards and ping a registered lane with Tab. Alternatively, after
+  specifying the order, hold scripting button 3 over a Material and release
+  it over your own Mazo. Locked groups stay in place until validation. Use **Insertar
   Ofrenda** for a selected visible single. The host can return registered
   cards to their matching account, or unassigned cards to their own pair.
   The face-down Misterio goes above the hidden deck and visible Materiales
@@ -682,12 +704,12 @@ Use physically distinct adopted cards with unique GUIDs.
   No empty proxy is created. Keep the original save for recovery.
 - Legacy locked pile: save a separate backup first. Resolve a pending
   temporary reveal with the old extraction menu. Select only the top and
-  choose **Armar el Mazo**. This consumes the same once-per-game use.
+  choose **Armar el Mazo**. This registers the original slots.
   Keep the area clear and wait for the announcement before saving or
   interacting. Conversion reuses originals with putObject and checks actual
   member order. If interrupted, stop without saving and reload the backup.
   Old controls apply only to unconverted saves.
 - Physical checks pending: try two seated accounts, native drag, shuffle,
-  deal, hand privacy, insertion order, Sticky versus selected movement,
+  deal, hand privacy, insertion order, Sticky and automatic reassembly,
   single-card remainder GUIDs, migration of ink and save/reload. The engine
   can override scripts and saved games are trusted. Use a test copy.
