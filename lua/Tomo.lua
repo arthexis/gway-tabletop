@@ -176,7 +176,7 @@ local entries={
     {1,"amarre","Amarre","Conjunto conectado de dos a cinco Materiales. El único Material boca abajo es el Misterio."},
     {1,"mascara","Máscara","Amarre de tres Materiales con peón propio del color de su creador cuando se conoce."},
     {1,"palos","Palos","♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo."},
-    {1,"pase","Pase","Acción que desplaza una carta."},
+    {1,"pase","Pase","Normalmente mueve una carta."},
     {1,"poder","Poder","Valor del Amarre calculado con los Materiales visibles alineados."},
     {2,"formar","Formación","Suelta una carta boca abajo tocando de una a cuatro Ofrendas visibles conectadas. Si la colocación pública es inválida, solo se revela la carta colocada."},
     {2,"disolver","Disolución","Revelar el Misterio o devolverlo oculto a la mano deja los demás Materiales como Ofrendas. Las cartas reveladas no vuelven a la mano ni se ocultan."},
@@ -186,12 +186,14 @@ local entries={
     {2,"mazo","Mazo preparado","Cada Mazo se mueve por separado. El Misterio cerrado vuelve al Mazo correspondiente y los Materiales visibles van al Pozo común en su orden relativo.",function() return #piles>0 end},
     {2,"limpiar","Limpiar la Mesa","El anfitrión recoge las Ofrendas libres y visibles en el Pozo común de toda la mesa. Las manos, las zonas privadas y los Amarres quedan fuera."},
     {3,"mano","Hacer una Ofrenda","Coloca una carta visible de tu mano en la mesa como Ofrenda."},
-    {3,"palanca","Jalar la Palanca","Extrae una carta directamente del mazo y déjala en la mesa como Ofrenda."},
+    {3,"pacto","Forjar un Pacto","Entrega una carta de tu mano directamente a la mano de otro jugador."},
+    {3,"velo","Tentar el Velo","Coloca la carta superior del Mazo directamente en la mesa. Debe quedar boca arriba como Ofrenda."},
     {3,"apuntar","Apuntar","Suelta el peón de tu Máscara sobre una Ofrenda visible u otro Amarre. Devuélvelo al origen para dejar de apuntar."},
     {3,"cruzar","Cruzar","En el menú del Material, gíralo 90°. Debe quedar al menos uno alineado."},
     {3,"alinear","Alinear","En el menú de un Material, alinea todo el Amarre y elimina las polaridades."},
+    {4,"jalar","Jalar la Palanca","Con una o más Ofrendas ya en mesa, coloca directamente la carta superior del Mazo boca abajo en contacto con ellas. Debe formar un Amarre válido como Misterio. Desde la mano no cuenta."},
     {4,"armar","Armar el Mazo","Suerte inicial repetible. Selecciona tu mazo nativo adoptado boca abajo y usa el menú de mesa. Para reiniciar, guarda una copia y vuelve a elegir la acción. Escribe REINICIAR en privado para retirar tus cartas de esa generación y crear un mazo nuevo. Del Pozo común solo se retiran las tuyas. Las marcas se conservan. Cancela dejando el campo vacío.",nil,true},
-    {4,"suerte","Suerte","Acción compleja que mueve varias cartas. Sus condiciones, gesto y efecto se definen para cada caso."},
+    {4,"suerte","Suerte","Se manifiesta al combinar varios Pases."},
     {4,"ejemplo","Ejemplo ilustrativo sin efecto de juego","Imagina desplazar varias cartas con un solo gesto. Este ejemplo no habilita ninguna acción."}
 }
 local byId={}
@@ -200,8 +202,8 @@ for _,entry in ipairs(entries) do
     byId[entry[2]]=entry
 end
 local vocabulary={
-    Pase={hand={offering=byId.mano[3]},deck={offering=byId.palanca[3]}},
-    Suerte={}
+    Pase={hand={offering=byId.mano[3],transfer=byId.pacto[3]},deck={offering=byId.velo[3]}},
+    Suerte={deck={amarre=byId.jalar[3]}}
 }
 local grants={}
 local function validAccount(id)
@@ -319,13 +321,14 @@ local function displayName(color)
 end
 
 local function announce(move,destination,o)
-    local kind=move.count==1 and "Pase" or "Suerte"
+    if move.count~=1 then return end
+    local kind=destination=="amarre" and "Suerte" or "Pase"
     local route=vocabulary[kind][move.source]
     local label=route and route[destination]
     if label and not move.sent then
         move.sent=true
-        local face=publicFace(o)
-        if move.source=="hand" and not face then return end
+        local face=destination=="offering" and publicFace(o)
+        if destination=="offering" and not face then return end
         printToAll(move.actor..": "..label..(face and " → "..face or ""))
     end
 end
@@ -336,26 +339,83 @@ local function startMove(o,source,color,count)
     origins[o]={source=source,color=color,count=count or 1,actor=color and displayName(color)}
 end
 
+-- Custody changes only. No card data belongs in the public receipt.
+local function handSeat(o)
+    local seat
+    for _,color in ipairs(Player.getAvailableColors()) do
+        local p=Player[color]
+        for i=1,p.getHandCount() do
+            for _,held in ipairs(p.getHandObjects(i)) do
+                if held==o then
+                    if seat then return nil end
+                    seat=color
+                end
+            end
+        end
+    end
+    return seat
+end
+
+local function finishTransfer(o,color)
+    local move=origins[o]
+    if not move or move.source~="hand" then return end
+    origins[o]=nil
+    if move.sent or move.count~=1 or move.color~=color or not move.sender
+        or account(color)~=move.sender or anchor(o) then return end
+    local recipient=handSeat(o)
+    if not recipient or recipient==color then return end
+    local id=account(recipient)
+    if not id or id==move.sender then return end
+    move.sent=true
+    printToAll(move.actor..": "..vocabulary.Pase.hand.transfer.." → "..displayName(recipient))
+end
+
 local function fromHand(o,color,count)
     if o.type~="Card" or anchor(o) or not color or not Player[color] then return end
-    local player=Player[color]
-    for i=1,player.getHandCount() do
-        for _,held in ipairs(player.getHandObjects(i)) do
-            if held==o then startMove(o,"hand",color,count) return end
-        end
+    if handSeat(o)==color then
+        startMove(o,"hand",color,count)
+        if origins[o] then origins[o].sender=account(color) end
     end
 end
 
+-- LeaveContainer alone says nothing about which end was drawn.
+local tops={}
+local function observeDeck(deck)
+    tops[deck]=nil
+    if loading or not deck.is_face_down or not deck.getObjects or not publicTable(deck) then return end
+    local cards=deck.getObjects()
+    local first=cards[1]
+    if #cards>=2 and first.guid and identity(first.gm_notes) then
+        tops[deck]=first.guid
+    end
+end
+
+local function priorOfferings()
+    local prior={}
+    for _,v in ipairs(getObjects()) do
+        if v.type=="Card" and not v.is_face_down and v.resting and not v.spawning and not v.held_by_color
+            and not owner[v.getGUID()] and not stacked[v.getGUID()] and not drops[v.getGUID()]
+            and not origins[v] and identity(v.getGMNotes()) and publicTable(v) then
+            prior[v.getGUID()]=true
+        end
+    end
+    return prior
+end
+
 function onObjectLeaveContainer(container,o)
-    if container.type~="Deck" or loading then return end
+    local top=tops[container]
+    tops[container]=nil
+    if container.type~="Deck" or loading or not top or top~=o.getGUID() then return end
     startMove(o,"deck",o.held_by_color)
+    if origins[o] then origins[o].prior=priorOfferings() end
     local move=origins[o]
     if move then Wait.frames(function()
         if origins[o]==move and not o.isDestroyed() and not o.held_by_color and not drops[o.getGUID()] then origins[o]=nil end
     end,3) end
 end
 
-function onObjectEnterContainer(_,o)
+function onObjectEnterContainer(container,o)
+    tops[container]=nil
     origins[o]=nil
     drops[o.getGUID()]=nil
 end
@@ -392,8 +452,11 @@ function onObjectPickUp(color,o)
     drops[o.getGUID()]=nil
     eraseDisplay(o)
 end
-function onObjectEnterZone(_,o)
-    origins[o]=nil
+function onObjectEnterZone(zone,o)
+    local move=origins[o]
+    if move and move.source=="hand" and zone and zone.type=="Hand" then
+        move.enteredHand=true
+    else origins[o]=nil end
     eraseDisplay(o)
     if anchor(o) then Wait.frames(function()
         if not o.isDestroyed() and not stacked[o.getGUID()] then reconcile(o) end
@@ -420,7 +483,9 @@ function onUpdate()
     sample()
     ticks=ticks+1
     if ticks%15~=0 or loading then return end
+    tops={}
     for _,o in ipairs(getObjects()) do
+        if o.type=="Deck" then observeDeck(o) end
         if o.type=="Card" and not stacked[o.getGUID()] then reconcile(o) end
     end
     for i=#groups,1,-1 do releaseExposed(groups[i]) end
@@ -946,8 +1011,10 @@ local function extract(p,color,which)
     if #out==1 then
         loose(out[1],stackPos(q,1),out[1].up)
         local o=getObjectFromGUID(out[1].guid)
-        startMove(o,"deck",color)
-        awaitPlacement(o,color)
+        if which=="top" then
+            startMove(o,"deck",color)
+            awaitPlacement(o,color)
+        end
     else table.insert(piles,q) render(q) end
     render(p)
 end
@@ -1060,6 +1127,7 @@ function tryObjectRandomize(o,color)
 end
 
 function onObjectRandomize(o,color)
+    tops[o]=nil
     local p=stacked[o.getGUID()]
     if p and color and Player[color] and Player[color].host then shuffle(p) end
 end
@@ -1070,7 +1138,9 @@ function onPlayerAction(player,action,targets)
         if g then return #targets==1 and controls(g,player.color) and (action==Player.Action.PickUp or action==Player.Action.Select) end
     end
     if action==Player.Action.PickUp then
-        for _,o in ipairs(targets) do fromHand(o,player.color,#targets) end
+        for _,o in ipairs(targets) do
+            if o.type=="Deck" then observeDeck(o) else fromHand(o,player.color,#targets) end
+        end
     end
     for _,o in ipairs(targets) do
         local guid=o.getGUID()
@@ -1290,7 +1360,7 @@ function onChat(message,sender)
     return false
 end
 
-function onPlayerChangeColor() pending=nil refreshSeats() end
+function onPlayerChangeColor() origins={} pending=nil refreshSeats() end
 
 function tryObjectEnterContainer(container,object)
     if pawnOwner(object) then return false end
@@ -1394,13 +1464,32 @@ function onObjectDrop(color,o)
             return printToColor("La carta no se estabilizó.",color)
         end
         drops[guid]=nil
-        if not publicTable(o) or o.getLock() then origins[o]=nil return reconcile(o) end
+        if not publicTable(o) or o.getLock() then
+            if not o.getLock() then finishTransfer(o,color) end
+            origins[o]=nil
+            return reconcile(o)
+        end
+        if origins[o] and origins[o].enteredHand then origins[o]=nil end
         if not Player[color].host then return completedOffering(o,color) end
         if anchor(o) or not o.is_face_down then
             reconcile(o)
             return completedOffering(o,color)
         end
         form(color,o)
+        local group=owner[guid]
+        if group then
+            local move=origins[o]
+            origins[o]=nil
+            if move and move.source=="deck" and move.color==color and o.is_face_down and move.prior then
+                for _,m in ipairs(group.items) do
+                    if move.prior[m.guid] then
+                        announce(move,"amarre",o)
+                        break
+                    end
+                end
+            end
+            return
+        end
         if not owner[guid] and o.is_face_down and publicTable(o) then
             o.setRotation({x=0,y=o.getRotation().y,z=0})
             remember(o)
@@ -1528,7 +1617,7 @@ function onLoad(saved)
     serial=0
     ink,shown,pen,ticks={},{},nil,0
     piles,stacked,loading={},{},false
-    drops,origins,characters={},{},{}
+    drops,origins,characters,tops={},{},{},{}
     revealed,dealing={},nil
     for _,o in ipairs(getObjects()) do
         if o.type=="Block" and o.getGMNotes()==fxTag then o.destruct() end
