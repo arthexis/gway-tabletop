@@ -1008,7 +1008,7 @@ local function loose(m,pos,up)
     if up then remember(o) end
 end
 
-local render,disclose
+local render,disclose,arm
 local function shuffle(p)
     if not stackValid(p) then return end
     p.reveal=nil
@@ -1155,6 +1155,9 @@ render=function(p)
     if not exposed(p,p.cards[1]) then
         option("Revelar carta superior",function() p.reveal=p.cards[1].guid render(p) end)
     end
+    option(byId.armar[3],function(color)
+        if p.cards[1] and getObjectFromGUID(p.cards[1].guid)==top then arm(color,top) end
+    end)
     top.addContextMenuItem("Draw Hand",function(color) drawHand(p,color) end)
     option("Barajar",function() shuffle(p) end)
     option("Extraer superior",function(c) extract(p,c,"top") end)
@@ -1264,10 +1267,71 @@ local function announceArm(color)
     printToAll(displayName(color)..": "..byId.armar[3])
 end
 
+-- Roll back cleanup using physical originals only. No cloned or deleted
+-- cards. A changed container or missing identity requires manual recovery.
+local function cleanupJournal(list)
+    local entries,prior={},{}
+    if well.up then
+        for i,m in ipairs(records(getObjectFromGUID(well.up))) do prior[i]=m.guid end
+    end
+    for _,o in ipairs(list) do
+        local guid=o.getGUID()
+        assert(not entries[guid] and not well.members[guid])
+        local a,r=o.getPosition(),o.getRotation()
+        entries[guid]={pos={x=a.x,y=a.y,z=a.z},rot={x=r.x,y=r.y,z=r.z}}
+    end
+    return function()
+        coroutine.yield()
+        local base=well.up and getObjectFromGUID(well.up)
+        local function check()
+            assert(base and not base.held_by_color and publicTable(base) and not base.is_face_down and fits(well,base))
+            local n=0
+            for _,m in ipairs(records(base)) do
+                if not entries[m.guid] then
+                    n=n+1
+                    assert(prior[n]==m.guid)
+                end
+            end
+            assert(n==#prior)
+        end
+        for guid,item in pairs(entries) do
+            local o=getObjectFromGUID(guid)
+            if not o then
+                check()
+                local count=#records(base)
+                assert(count>=2)
+                o=assert(base.takeObject({guid=guid,smooth=false,position=item.pos,rotation=item.rot}))
+                o.setLock(true)
+                o.interactable=false
+                if count==2 then base=base.remainder end
+                coroutine.yield()
+            end
+            assert(o.type=="Card" and o.getGUID()==guid and not o.held_by_color and publicTable(o)
+                and identity(o.getGMNotes())==well.members[guid])
+            o.setRotation(item.rot)
+            o.setPosition(item.pos)
+            if o==base then base=nil end
+        end
+        if #prior>0 then check() assert(#records(base)==#prior) else assert(not base) end
+        for guid in pairs(entries) do
+            local o=assert(getObjectFromGUID(guid))
+            assert(not o.is_face_down and publicTable(o) and not o.held_by_color)
+            well.members[guid]=nil
+            o.interactable=true
+            o.setLock(false)
+            remember(o)
+        end
+        setLane(well,"up",base)
+    end
+end
+
 -- Move physical originals only. Validate each resulting Deck by its actual
 -- top-to-bottom GUID list before adding another card. Never replay a failure.
 local function routeCards(p,id,list,pos,color,migrating)
     local batch=well
+    local rollback=not p and cleanupJournal(list)
+    local stage="preparación"
+    well.routing=true
     local dest={}
     loading=true
     local seen=inventory()
@@ -1305,6 +1369,7 @@ local function routeCards(p,id,list,pos,color,migrating)
             local base=lane[k] and getObjectFromGUID(lane[k])
             local guid=o.getGUID()
             if base then
+                stage="inserción"
                 local before=records(base)
                 local a=base.getPosition()
                 o.setPosition({x=a.x,y=a.y+base.getBoundsNormalized().size.y+1,z=a.z})
@@ -1314,15 +1379,30 @@ local function routeCards(p,id,list,pos,color,migrating)
                 assert(deck and deck.type=="Deck")
                 deck.setLock(true)
                 deck.interactable=false
-                lane[k]=deck.getGUID()
-                coroutine.yield()
-                local after=records(deck)
-                assert(#after==#before+1 and after[1].guid==guid and fits(lane,deck))
+                stage="estabilización"
+                local after
+                for attempt=1,20 do
+                    coroutine.yield()
+                    local ref=deck.getGUID()
+                    if ref and ref~="" and getObjectFromGUID(ref)==deck then
+                        lane[k]=ref
+                        if not deck.spawning then
+                            after=records(deck)
+                            if #after==#before+1 and fits(lane,deck) then break end
+                        end
+                    end
+                end
+                assert(after and not deck.spawning and #after==#before+1 and fits(lane,deck))
+                stage="orientación"
+                assert(deck.is_face_down==(k=="down"))
+                stage="orden"
+                assert(after[1].guid==guid)
                 for j,m in ipairs(before) do assert(after[j+1].guid==m.guid) end
             else
                 lane[k]=guid
             end
         end
+        stage="posición"
         for k,a in pairs(dest) do
             local lane=k=="up" and well or p
             local o=assert(getObjectFromGUID(lane[k]))
@@ -1336,11 +1416,21 @@ local function routeCards(p,id,list,pos,color,migrating)
         local ok=coroutine.resume(task)
         joining=nil
         if ok and coroutine.status(task)~="dead" then return Wait.frames(step,3) end
+        if not ok and rollback then
+            task=coroutine.create(rollback)
+            rollback=nil
+            stage="recuperación tras "..stage
+            return Wait.frames(step,3)
+        end
         loading=false
+        well.routing=nil
         if not ok then
             well.failed=true
             if p then p.failed=true end
-            return printToColor("Operación interrumpida. No guardes. Recupera la copia anterior.",color)
+            return printToColor("Operación interrumpida ("..stage.."). No guardes. Recupera la copia anterior.",color)
+        end
+        if not p and not rollback then
+            return printToColor("Limpieza cancelada. Ofrendas restauradas ("..stage..").",color)
         end
         if migrating then printToAll(actor..": "..byId.armar[3]) end
     end
@@ -1646,13 +1736,14 @@ local function requestReset(id,p,color)
     Player[color].showInputDialog("Reiniciar tu mazo retirará todas sus cartas, incluidas mano, Amarres y submazos. Se conservan las marcas. Guarda una copia antes. Escribe REINICIAR para confirmar o deja vacío para cancelar.","",confirm)
 end
 
-local function arm(color)
+arm=function(color,legacyTop)
     local id=accountId(color)
     local function stop(msg) printToColor(msg,color) end
     if not id then return stop("Ocupa un asiento con identidad de Steam.") end
+    if legacyTop and (arms[id] or not stacked[legacyTop.getGUID()]) then return stop("Revisa la pila anterior.") end
     if arms[id] then return requestReset(id,arms[id],color) end
     if loading or dealing then return stop("Espera a que termine la operación.") end
-    local selection=Player[color].getSelectedObjects()
+    local selection=legacyTop and {legacyTop} or Player[color].getSelectedObjects()
     local deck=selection[1]
     if #selection~=1 or not deck or linked(deck) or not publicTable(deck) or deck.held_by_color then
         return stop("Selecciona solo tu mazo adoptado.")
@@ -2194,7 +2285,7 @@ function onLoad(saved)
     end
     addContextMenuItem("Nombre del personaje",nameCharacter)
     addContextMenuItem("Estado del Tomo",status)
-    addContextMenuItem(byId.armar[3],arm)
+    addContextMenuItem(byId.armar[3],function(color) arm(color) end)
     addContextMenuItem(byId.limpiar[3],cleanTable)
     addContextMenuItem("Insertar Ofrenda",returnOne)
     if not saved or saved=="" then return end
@@ -2202,6 +2293,7 @@ function onLoad(saved)
     if not ok or not validSave(data) then return end
     restoreGrants(data.notebook)
     if type(data.well)=="table" and type(data.well.members)=="table" then well=data.well end
+    if well.routing then well.failed=true printToAll("Operación incompleta. Recupera la copia anterior.") end
     if type(data.arms)=="table" then
         for id,p in pairs(data.arms) do
             if type(p)=="table" and type(p.members)=="table" then

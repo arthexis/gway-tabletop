@@ -974,6 +974,7 @@ local native = {
         end
         function o.addToPlayerSelection(color) table.insert(selected,o) end
         function o.putObject(other,index)
+            if other.failJoin then error("private fault") end
             assert(index==0 and (not o.locked or tryObjectEnterContainer(o,other)))
             local cards=o.contents or {o}
             remove(other)
@@ -1010,6 +1011,10 @@ local native = {
                 end
                 onObjectLeaveContainer(deck,v)
                 return v
+            end
+            if other.delayed then
+                local original=deck.getGUID
+                deck.getGUID=function() deck.getGUID=original return "" end
             end
             return enable(deck)
         end
@@ -1103,7 +1108,11 @@ local native = {
         old.cards[i]={guid=o.getGUID(),up=i%2==0,grid=true,snap=true,hands=true}
     end
     onLoad({version=1,groups={},piles={old},ink={["3D"]={{{x=1,z=0},{x=2,z=0}}}}})
-    arm(list[1],"White")
+    selected={}
+    act(list[1],"Armar el Mazo","Blue")
+    assert(pile() and not onSave().arms[bob])
+    act(list[1],"Armar el Mazo","White")
+    drain()
     r=onSave().arms[alice]
     assert(not r.failed and not pile() and #scene==2,msg)
     assert(onSave().ink["tomo/"..r.family.."/2"])
@@ -1276,6 +1285,32 @@ local native = {
     assert(well.contents[1]==visible and well.contents[2]==ca and well.p.x==-25)
     assert(well.contents[3]==cb and well.contents[4]==other and private.p.x==29)
     print("Common Pozo cleanup and return passed")
+    do
+        scene,hand,whiteHand={},{},{}
+        onLoad("")
+        local a,b,c=enable(card("2H",10)),enable(card("3D",20)),enable(card("4S",30))
+        a.failJoin=true
+        menu["Limpiar la Mesa"]("White")
+        drain()
+        assert(msg:find("restauradas") and not onSave().well.failed,msg)
+        assert(not onSave().well.up and not next(onSave().well.members) and #scene==3)
+        assert(not a.locked and not b.locked and not c.locked and a.p.x==10 and b.p.x==20 and c.p.x==30)
+        onLoad(onSave())
+        a.failJoin=nil
+        a.delayed,b.delayed,c.delayed=true,true,true
+        menu["Limpiar la Mesa"]("White")
+        drain()
+        local base=getObjectFromGUID(onSave().well.up)
+        assert(#base.contents==3 and not base.locked,msg)
+        local x,y=enable(card("5C",40)),enable(card("6D",50))
+        x.failJoin=true
+        menu["Limpiar la Mesa"]("White")
+        drain()
+        assert(msg:find("restauradas") and not onSave().well.failed,msg)
+        assert(#getObjectFromGUID(onSave().well.up).contents==3 and #scene==3)
+        assert(not x.locked and not y.locked and y.p.x==50)
+        print("Pozo delayed GUID and rollback passed")
+    end
     scene,whiteHand,hand,chat={},{},{},{}
     onLoad("")
     local da,db=deck(0),deck(50)
