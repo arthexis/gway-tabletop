@@ -678,13 +678,6 @@ do
     drain()
     assert(#chat==before)
 
-    local pairCount=0
-    function group(pair)
-        assert(#pair==2 and pair[1].type=="Card" and pair[2].type=="Card")
-        for _,o in ipairs(pair) do assert(o.locked and not o.interactable) end
-        pairCount=pairCount+1
-        return {pair[2].putObject(pair[1],0)}
-    end
     local alice,bob="76561198000000001","76561198000000002"
     local oldPlayers=Player.getPlayers
     function Player.getPlayers() return {Player.White,Player.Blue} end
@@ -1029,6 +1022,13 @@ local native = {
         return o
     end
 
+    local pairCount=0
+    function group(pair)
+        assert(#pair==2 and pair[1].type=="Card" and pair[2].type=="Card")
+        for _,o in ipairs(pair) do assert(o.locked and not o.interactable) end
+        pairCount=pairCount+1
+        return {pair[2].putObject(pair[1],0)}
+    end
     scene,hand,whiteHand,chat={},{},{},{}
     local alice,bob="76561198000000001","76561198000000002"
     Player.White.steam_id,Player.Blue.steam_id=alice,bob
