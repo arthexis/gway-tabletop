@@ -101,6 +101,8 @@ a.r.y=90
 assert(create({a,b})=="Amarre · Materiales 2 · Poder: 11 | Misterio, AD (As de Daga)")
 assert(not tryObjectEnterContainer(a,b) and not tryObjectRotate(a))
 assert(not act(a,"Consultar Poder","Blue"))
+assert(a.r.y==0 and a.getButtons()[1].label=="[11]")
+act(a,"Cruzar carta")
 assert(act(b,"Cruzar carta"):find("alineada"))
 act(a,"Alinear amarre")
 act(b,"Cruzar carta")
@@ -113,7 +115,7 @@ assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands 
 local result=create({e,d,c,b,a})
 assert(result:find("Poder: pendiente (suma 22) ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
 assert(not result:find("KD") and not result:find("KV"))
-for _,o in ipairs({a,c,d}) do act(o,"Cruzar carta") end
+for _,o in ipairs({b,a,c,d}) do act(o,"Cruzar carta") end
 assert(act(e,"Cruzar carta"):find("alineada"))
 act(c,"Mover amarre")
 onPlayerPing(Player.Blue,{x=10,z=10})
@@ -124,7 +126,7 @@ assert(b.r.y==90 and b.r.z==180 and not b.use_grid and not b.use_snap_points)
 local saved=onSave()
 assert(#saved.groups==1 and #saved.groups[1].items==5)
 onLoad(saved)
-assert(check(c)==result:match("(Poder: .*)"))
+assert(check(c):find("Poder: 10★♦♠♣ ",1,true))
 act(b,"Alinear amarre")
 for _,o in ipairs({a,b,c,d,e}) do assert(o.r.y==0 and o.p.z==10) end
 assert(b.r.z==180 and a.p.x==6 and e.p.x==14)
@@ -364,7 +366,7 @@ local function label()
     assert(#mystery.getButtons()==0 and #v.getButtons()+#w.getButtons()==1)
     local carrier=#v.getButtons()==1 and v or w
     local button=carrier.getButtons()[1]
-    assert(button.label=="Máscara de otoño ♠♣♥♦★" and button.tooltip==button.label and button.width==0 and button.height==0)
+    assert(button.label=="Máscara de otoño ♠♣♥♦★ [13]" and button.tooltip==button.label and button.width==0 and button.height==0)
     return carrier.p.x+button.position.x,carrier.p.z+button.position.z
 end
 local x,z=label()
@@ -404,7 +406,8 @@ function Player.White.getHandCount() return 1 end
 function Player.White.getHandTransform() return {position={x=-70,y=1,z=0}} end
 act(v,"Nombrar Amarre")
 dialog("","White")
-assert(#v.getButtons()+#w.getButtons()==0)
+assert(#v.getButtons()+#w.getButtons()==1)
+assert((v.getButtons()[1] or w.getButtons()[1]).label=="[13]")
 dialog("Luna","White")
 act(mystery,"Devolver Misterio a la mano")
 dialog("Caducado","White")
@@ -746,3 +749,67 @@ assert(p1.p.x==50)
 destroy(m1)
 assert(p1.removed and #onSave().groups==0 and #generated==count)
 print("Independent Máscara targets passed")
+
+-- Active values and suit symbols always follow saved Material order.
+local function polarized(ids)
+    scene,hand,whiteHand={}, {}, {}
+    onLoad("")
+    local list={}
+    for i,id in ipairs(ids) do list[i]=card(id,2*i,i==1) end
+    onObjectDrop("White",list[1])
+    drain()
+    return list
+end
+local function caption(list,expected)
+    local button=list[2].getButtons()[1]
+    assert(button and button.label==expected and button.tooltip==expected,button and button.label)
+    assert(#list[1].getButtons()==0)
+end
+local function tap(list,i) act(list[i],"Cruzar carta") end
+local x=polarized({"KS","AD","9H"})
+caption(x,"[20]")
+act(x[3],"Nombrar Amarre")
+dialog("Espejo","White")
+caption(x,"Espejo [20]")
+tap(x,3)
+caption(x,"Espejo [11♥]")
+tap(x,1)
+caption(x,"Espejo [11★♥]")
+assert(not check(x[2]):find("♠",1,true) and not check(x[2]):find("KD",1,true))
+assert(act(x[2],"Cruzar carta"):find("alineada"))
+x[2].spawning=true
+onLoad(onSave())
+x[2].spawning=false
+drain()
+caption(x,"Espejo [11★♥]")
+act(x[1],"Alinear amarre")
+caption(x,"Espejo [20]")
+x=polarized({"7H","10D","QC","5S"})
+caption(x,"[13]")
+tap(x,4)
+caption(x,"[20♠]")
+tap(x,3)
+caption(x,"[10♣♣♠]")
+tap(x,2)
+caption(x,"[0♦♣♣♠]")
+act(x[2],"Alinear amarre")
+caption(x,"[13]")
+x=polarized({"4D","AS","AH","JC"})
+caption(x,"[12]")
+tap(x,4)
+caption(x,"[12♣♣]")
+tap(x,2)
+caption(x,"[11♠♣♣]")
+x=polarized({"KD","JOKER_RED","KH","6D","JOKER_BLACK"})
+caption(x,"[16]")
+tap(x,5)
+tap(x,3)
+tap(x,2)
+tap(x,1)
+caption(x,"[6★★♥♥★]")
+assert(act(x[4],"Cruzar carta"):find("alineada"))
+onLoad(onSave())
+caption(x,"[6★★♥♥★]")
+act(x[1],"Alinear amarre")
+caption(x,"[16]")
+print("Polarized Poder passed")

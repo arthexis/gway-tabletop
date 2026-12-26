@@ -467,14 +467,27 @@ It never pulls a private card onto the table without a public return point.
 Use **Liberar Amarre inválido** only for recovery after a manual disruption.
 
 ♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
-and Poker AD as AV (As de Velo). Poder follows Blackjack for visible
+and Poker AD as AV (As de Velo). Poder follows Blackjack for upright visible
 Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
 Start all aces at 1 and promote one to 11 if doing so keeps the sum at
 or below 21. For a four-card Amarre (three visible
 Materiales), a minimum sum above 21 gives 21 minus twice the excess.
 For example, 25 gives 13. Five-card excesses display the pending rule and
-visible sum until the scoring rule is confirmed. A Misterio contributes
-nothing and only displays as Misterio. Physical Windows checks remain pending.
+visible sum until the scoring rule is confirmed. A Misterio contributes no numeric value. Physical Windows checks remain pending.
+
+### Poder polarizado
+
+An Amarre starts aligned with a label such as `[20]` or `Espejo [20]`.
+Crossing a visible Material removes its numeric contribution. Recompute
+the entire Blackjack total and any excess penalty from the upright visible
+cards. Crossing the 9♥ alongside an ace gives `[11♥]`. Crossing the 5♠
+in a four-card Amarre with two tens changes `[13]` to `[20♠]`.
+
+A crossed visible suited card contributes one suit symbol, or two for
+J/Q/K. Each crossed Joker or Misterio contributes exactly one ★. The
+Misterio's role alone determines its symbol. Symbols follow saved Material
+order (Misterio first), regardless of crossing order. Keep at least one
+Material aligned. **Alinear amarre** resets all polarities at once.
 
 ### Pases y Suertes
 
@@ -497,8 +510,8 @@ Right-click any Material and choose **Nombrar Amarre** as host. The
 [dialog](https://api.tabletopsimulator.com/player/instance/#showinputdialog)
 starts with the current name. Enter up to 32 letters (including Spanish
 accents), digits, spaces or simple punctuation. Leave it blank to remove
-the public label. The five literal UTF-8 symbols **♠ ♣ ♥ ♦ ★** are also
-accepted, one character each. They carry no scoring meaning. The saved
+the name while keeping the Poder label. The five literal UTF-8 symbols **♠ ♣ ♥ ♦ ★** are also
+accepted, one character each. Symbols typed into a name never affect scoring. The saved
 name is passed unchanged to the [label and tooltip](https://api.tabletopsimulator.com/object/#createbutton).
 TTS does not guarantee glyph coverage or hover behavior on a zero-size
 button. Check both on Windows after reload. If a symbol is missing, use

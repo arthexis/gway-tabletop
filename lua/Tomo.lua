@@ -1,5 +1,6 @@
 -- El Tomo del Poder. Standalone Global for a copy of an adopted table.
 local suits={S="Daga",C="Hilo",H="Copa",D="Velo"}
+local polarity={S="♠",C="♣",H="♥",D="♦"}
 local ranks={A=1,J=10,Q=10,K=10}
 for i=2,10 do ranks[tostring(i)]=i end
 local groups,owner,pending={},{},nil
@@ -366,7 +367,7 @@ end
 local function inspect(g,creating)
     local cards,err=members(g)
     if not cards then return nil,err end
-    local ace=false
+    local ace,symbols=false,{}
     local seen,hidden,aligned,power,labels=inventory(),0,0,0,{}
     local first=cards[1].getPosition()
     for i,o in ipairs(cards) do
@@ -383,16 +384,26 @@ local function inspect(g,creating)
         if not sameAngle(r.x,0) or not sameAngle(r.z,o.is_face_down and 180 or 0) then
             return nil,"Coloca las cartas planas."
         end
-        if sameAngle(r.y,g.yaw) then aligned=aligned+1
+        local upright=sameAngle(r.y,g.yaw)
+        if upright then aligned=aligned+1
         elseif not sameAngle(r.y,g.yaw+90) then return nil,"Giro no válido." end
         local id,label,value=identity(o.getGMNotes())
         if not id or seen[id]~=o then return nil,"Identidad inválida o duplicada." end
         if o.is_face_down then
             hidden=hidden+1
             labels[i]="Misterio"
+            if not creating and not upright then table.insert(symbols,"★") end
         else
-            power=power+value
-            if value==1 then ace=true end
+            if upright or creating then
+                power=power+value
+                if value==1 then ace=true end
+            elseif value==0 then
+                table.insert(symbols,"★")
+            else
+                -- Preserve Material order, independent of the order of taps.
+                local count=id:match("^[JQK]") and 2 or 1
+                table.insert(symbols,string.rep(polarity[id:sub(-1)],count))
+            end
             labels[i]=label
         end
     end
@@ -405,7 +416,9 @@ local function inspect(g,creating)
         if #cards==4 then power=21-2*(power-21)
         elseif #cards==5 then power="pendiente (suma "..power..")" end
     end
-    return {cards=cards,aligned=aligned,power=power,text="Poder: "..power.." | "..table.concat(labels,", ")}
+    local display=tostring(power)..table.concat(symbols)
+    return {cards=cards,aligned=aligned,power=power,display=display,
+            text="Poder: "..display.." | "..table.concat(labels,", ")}
 end
 
 local function kind(g)
@@ -497,7 +510,7 @@ local function pointPawn(g,pawn,color)
                 local state=other and inspect(other)
                 if state then
                     k,key="Amarre",other.id
-                    text=kind(other).." de Poder "..state.power..(other.name and " ("..other.name..")" or "")
+                    text=kind(other).." de Poder "..state.display..(other.name and " ("..other.name..")" or "")
                 elseif not other and o.resting and not o.getLock() and not o.is_face_down then
                     k,key,text="Ofrenda",o.getGUID(),publicFace(o)
                 end
@@ -637,11 +650,17 @@ local function clearLabel(g)
     end
 end
 
-local function labelGroup(g)
+local function labelGroup(g,retries)
     clearLabel(g)
-    if not g.name then return end
-    local cards=members(g)
-    if not cards or cards[2].is_face_down then return end
+    local state=inspect(g)
+    if not state and (retries or 0)>0 then
+        Wait.frames(function()
+            if owner[g.items[1].guid]==g then labelGroup(g,retries-1) end
+        end,2)
+    end
+    if not state or state.cards[2].is_face_down then return end
+    local cards=state.cards
+    local caption=(g.name and (g.name.." ") or "").."["..state.display.."]"
     local left,right,back,top=math.huge,-math.huge,-math.huge,-math.huge
     for _,o in ipairs(cards) do
         if not publicTable(o) then return end
@@ -653,7 +672,7 @@ local function labelGroup(g)
     end
     local card=cards[2]
     local p=card.positionToLocal({x=(left+right)/2,y=top+0.25,z=back+0.65})
-    card.createButton({click_function="tomoGroupLabel",label=g.name,tooltip=g.name,width=0,height=0,
+    card.createButton({click_function="tomoGroupLabel",label=caption,tooltip=caption,width=0,height=0,
         position=p,rotation={0,-card.getRotation().y,0},font_size=145,
         font_color={1,0.92,0.57,1}})
 end
@@ -1172,7 +1191,11 @@ local function create(color,cards)
     serial=serial+1
     g.id="amarre-"..serial
     table.insert(groups,g)
-    for i,o in ipairs(cards) do bind(g,i,o) end
+    for i,o in ipairs(cards) do
+        bind(g,i,o)
+        if not sameAngle(o.getRotation().y,g.yaw) then turn(o,g.yaw) end
+    end
+    labelGroup(g)
     syncPawns()
     makePawn(g,color)
     pcall(transition,g,true)
@@ -1364,7 +1387,7 @@ function onLoad(saved)
             if o and o.type=="Card" and identity(o.getGMNotes()) then bind(g,i,o) end
         end
         g.name=plainName(g.name,true)
-        labelGroup(g)
+        labelGroup(g,30)
     end
     restorePiles(data.piles)
     syncPawns()
