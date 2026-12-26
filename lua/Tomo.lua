@@ -157,8 +157,6 @@ end
 
 function onObjectPickUp(_,o)
     drops[o.getGUID()]=nil
-    if o.type=="Card" and not o.is_face_down and identity(o.getGMNotes()) and
-        not stacked[o.getGUID()] and not anchor(o) and publicTable(o) then remember(o) end
     eraseDisplay(o)
 end
 function onObjectEnterZone(_,o)
@@ -190,6 +188,7 @@ function onUpdate()
 end
 
 local function restoreInk()
+    if not next(ink) then return end
     local seen=inventory()
     for id,lines in pairs(ink) do
         local o=seen[id]
@@ -287,7 +286,121 @@ local function inspect(g,creating)
     return {cards=cards,aligned=aligned,text="Poder: "..power.." | "..table.concat(labels,", ")}
 end
 
+local function kind(g)
+    return #g.items==3 and "Máscara" or "Amarre"
+end
+
+local function stamp(g)
+    return "gway:tomo:mask:"..g.items[1].guid..":"..g.items[2].guid..":"..g.items[3].guid
+end
+
+local function pawnFor(g)
+    if #g.items~=3 or not g.creator or not g.pawn then return end
+    local o=getObjectFromGUID(g.pawn)
+    if o and o.type=="Figurine" and o.getGMNotes()==stamp(g) then return o end
+end
+
+local function placePawn(g,pawn)
+    local p=getObjectFromGUID(g.items[1].guid)
+    if not p then return end
+    local a=p.getPosition()
+    local y=a.y+p.getBoundsNormalized().size.y/2
+    for _,m in ipairs(g.items) do
+        local card=getObjectFromGUID(m.guid)
+        if card then y=math.max(y,card.getPosition().y+card.getBoundsNormalized().size.y/2) end
+    end
+    pawn.setLock(true)
+    pawn.use_grid,pawn.use_snap_points=false,false
+    pawn.interactable=false
+    pawn.setPosition({x=a.x,y=y+0.02,z=a.z})
+end
+
+local function makePawn(g,color)
+    if #g.items~=3 or not color or color=="Grey" or not Player[color] or not Player[color].seated then return end
+    local tint=stringColorToRGB(color)
+    if not tint then return end
+    g.creator=color
+    local pos=getObjectFromGUID(g.items[1].guid).getPosition()
+    local function attach(o)
+        if owner[g.items[1].guid]~=g then
+            -- Only this callback's freshly generated pawn can be retired here.
+            if not o.isDestroyed() then o.destruct() end
+            return
+        end
+        o.setGMNotes(stamp(g))
+        o.setColorTint(tint)
+        g.pawn=o.getGUID()
+        placePawn(g,o)
+    end
+    local pawn=spawnObject({type="PlayerPawn",position={x=pos.x,y=pos.y+1,z=pos.z},
+        sound=false,snap_to_grid=false,callback_function=attach})
+    if pawn and not g.pawn then
+        pawn.setGMNotes(stamp(g))
+        g.pawn=pawn.getGUID()
+    end
+end
+
+-- Small locked native blocks above the table, never clones of game pieces.
+-- One sound at convergence, two staggered pulses on dispersal.
+local particles,sounds=true,true
+local fxTag="gway:tomo:transient:v1"
+local function transition(g,forming)
+    if not particles and not sounds then return end
+    local base=getObjectFromGUID(g.items[1].guid)
+    if not base then return end
+    local pos=base.getPosition()
+    local function spark(i,audible)
+        local theta=i*math.pi/4
+        local function point(frame)
+            local t=frame/12
+            local r=0.18+1.35*(forming and (1-t)^2 or 1-(1-t)^2)
+            local angle=theta+t*0.55
+            return {x=pos.x+r*math.cos(angle),y=pos.y+1.8+r*0.3,z=pos.z+r*math.sin(angle)}
+        end
+        local size=particles and 0.075 or 0.01
+        local function animate(o)
+            o.setGMNotes(fxTag)
+            o.setLock(true)
+            o.interactable=false
+            o.use_grid,o.use_snap_points,o.use_hands=false,false,false
+            local function expire()
+                if not o.isDestroyed() and o.getGMNotes()==fxTag then o.destruct() end
+            end
+            Wait.frames(expire,16)
+            if particles then
+                o.setColorTint(forming and {1,0.78,0.25} or {0.2,0.8,1})
+                local function step(frame)
+                    if o.isDestroyed() or o.getGMNotes()~=fxTag then return end
+                    o.setPosition(point(frame))
+                    if frame<12 then Wait.frames(function() step(frame+1) end,1) end
+                end
+                step(0)
+            end
+        end
+        local o=spawnObject({type="BlockSquare",position=point(0),scale={x=size,y=size,z=size},
+            snap_to_grid=false,sound=sounds and audible,callback_function=animate})
+        if o and not o.isDestroyed() then
+            o.setGMNotes(fxTag)
+            o.setLock(true)
+            o.interactable=false
+        end
+    end
+    for i=1,8 do
+        local audible=i==1 or (not forming and i==5)
+        if particles or audible then
+            if audible and sounds and (forming or i==5) then
+                local index=i
+                Wait.frames(function() pcall(spark,index,true) end,forming and 7 or 6)
+            else spark(i,audible) end
+        end
+    end
+end
+
 local function release(g)
+    if owner[g.items[1].guid]~=g then return end
+    pcall(transition,g,false)
+    local pawn=pawnFor(g)
+    if pawn then pawn.destruct() end
     if pending and pending.group==g then pending=nil end
     for _,m in ipairs(g.items) do
         owner[m.guid]=nil
@@ -485,7 +598,7 @@ local function importDeck(color)
         if not id or seen[id]~=deck then return printToColor("Mazo no válido.",color) end
         table.insert(order,id)
     end
-    if #order<2 then return end
+    if #order<2 or #order>54 then return end
     local a=deck.getPosition()
     local deckHeight=deck.getBoundsNormalized().size.y
     local p={x=a.x,z=a.z,cards={}}
@@ -502,7 +615,13 @@ local function importDeck(color)
     end
     local function stop(reason)
         loading=false
-        if #p.cards>0 then table.insert(piles,p) render(p) end
+        if #p.cards==#order then table.insert(piles,p) render(p)
+        else
+            if not deck.isDestroyed() then deck.interactable=true end
+            for i,m in ipairs(p.cards) do
+                loose(m,{x=p.x+4,y=p.y+i*p.step,z=p.z},false)
+            end
+        end
         printToColor(reason,color)
     end
     local function nextCard()
@@ -618,7 +737,8 @@ function onPlayerPing(player,position,object)
         if not p or not stackValid(p) then return printToColor("Señala un mazo del Tomo.",player.color) end
         if move.single then
             local o=getObjectFromGUID(move.single)
-            if not o or o.type~="Card" or owner[move.single] or stacked[move.single] or not drawable(o) and not o.is_face_down
+            if not o or o.type~="Card" or owner[move.single] or stacked[move.single] or o.spawning
+                or (o.is_face_down and anchor(o))
                 or not publicTable(o) or not o.resting or o.held_by_color or o.getLock()
                 or inventory()[identity(o.getGMNotes())]~=o then return printToColor("Ofrenda no válida.",player.color) end
             p.reveal=nil
@@ -636,6 +756,8 @@ function onPlayerPing(player,position,object)
         local m=move.group.items[i]
         o.setPosition({x=position.x+m.x-anchor.x,y=y+m.y,z=position.z+m.z-anchor.z})
     end
+    local pawn=pawnFor(move.group)
+    if pawn then placePawn(move.group,pawn) end
 end
 
 function onChat(message,sender)
@@ -694,7 +816,9 @@ local function create(color,cards)
     if not s then return printToColor(err,color) end
     table.insert(groups,g)
     for i,o in ipairs(cards) do bind(g,i,o) end
-    printToColor("Amarre · Materiales "..#cards.." · "..s.text,color)
+    makePawn(g,color)
+    pcall(transition,g,true)
+    printToColor(kind(g).." · Materiales "..#cards.." · "..s.text,color)
 end
 
 -- Only the host dropping a face-down Ofrenda can start an Amarre.
@@ -728,7 +852,7 @@ local function form(color,root)
 end
 
 function onObjectDrop(color,o)
-    if loading or not Player[color].host or o.type~="Card" or
+    if loading or not color or not Player[color] or not Player[color].host or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
     if owner[guid] or stacked[guid] then return end
@@ -765,7 +889,7 @@ local function status(color)
         local s=inspect(g)
         if s then
             for _,o in ipairs(s.cards) do material[o]=true end
-            table.insert(lines,"Amarre · Materiales "..#s.cards.." · "..s.text)
+            table.insert(lines,kind(g).." · Materiales "..#s.cards.." · "..s.text)
         end
     end
     local seen,out=inventory(),0
@@ -842,6 +966,9 @@ function onLoad(saved)
     piles,stacked,loading={},{},false
     drops={}
     revealed={}
+    for _,o in ipairs(getObjects()) do
+        if o.type=="Block" and o.getGMNotes()==fxTag then o.destruct() end
+    end
     addContextMenuItem("Estado del Tomo",status)
     addContextMenuItem("Preparar mazo del Tomo",importDeck)
     addContextMenuItem("Insertar Ofrenda",returnOne)
@@ -856,6 +983,8 @@ function onLoad(saved)
             local o=getObjectFromGUID(m.guid)
             if o and o.type=="Card" and identity(o.getGMNotes()) then bind(g,i,o) end
         end
+        local pawn=pawnFor(g)
+        if pawn then placePawn(g,pawn) end
     end
     restorePiles(data.piles)
     restoreInk()

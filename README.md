@@ -471,6 +471,23 @@ and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
 number cards count their rank and jokers count zero. A Misterio contributes
 nothing and only displays as Misterio. Physical Windows checks remain pending.
 
+### Máscara
+
+A three-card Amarre is a Máscara. A seated host dropping its Misterio
+creates a native [PlayerPawn](https://api.tabletopsimulator.com/built-in-object/)
+above it, tinted with the creator's seat color. No seat means no inferred
+owner. Movement carries the pawn. Reload reuses the saved GUID and checks
+its private group marker. Dissolution removes only that generated piece.
+Verify tint, height, menu access and save/reload in TTS before live play.
+
+### Señales de transición
+
+A brief ring of native BlockSquare particles contracts as an Amarre forms
+and expands when it dissolves. TTS [spawn sounds](https://api.tabletopsimulator.com/base/#spawnobject)
+provide one pulse for formation and two for dissolution. No audio download
+or music is involved. Set `particles` or `sounds` to false in Tomo.lua
+to disable either. Check timing, height and audibility in the client.
+
 ### Escritura y dibujo
 
 On a visible, stationary adopted card outside hands and zones, hold TTS

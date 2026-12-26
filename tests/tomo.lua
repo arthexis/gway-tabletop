@@ -275,6 +275,44 @@ assert(two.r.z==180 and not two.locked and at(1)==three)
 print("Tomo piles and offerings passed")
 
 -- Natural gesture on the complete table, without selection or a menu.
+local generated={}
+Player.White.seated=true
+function stringColorToRGB(c) assert(c=="White") return {r=1,g=1,b=1} end
+local effects,pulses={},0
+function spawnObject(args)
+    if args.type=="BlockSquare" then
+        local particle={type="Block"}
+        if args.sound then pulses=pulses+1 end
+        function particle.getGMNotes() return particle.tag end
+        function particle.setGMNotes(tag) particle.tag=tag end
+        function particle.setPosition(p) particle.p=p end
+        function particle.setLock(v) particle.locked=v end
+        function particle.setColorTint(v) particle.tint=v end
+        function particle.isDestroyed() return particle.removed end
+        function particle.destruct() particle.removed=true end
+        table.insert(effects,particle)
+        args.callback_function(particle)
+        return particle
+    end
+    assert(args.type=="PlayerPawn" and not args.snap_to_grid)
+    local pawn={type="Figurine",removed=false}
+    local guid=string.format("aa%04x",#generated+1)
+    function pawn.getGUID() return guid end
+    function pawn.getGMNotes() return pawn.notes end
+    function pawn.setGMNotes(v) pawn.notes=v end
+    function pawn.setColorTint(t) pawn.tint=t end
+    function pawn.getPosition() return pawn.p end
+    function pawn.setPosition(p) pawn.p=p end
+    function pawn.setLock(v) pawn.locked=v end
+    function pawn.isDestroyed() return pawn.removed end
+    function pawn.destruct() assert(not pawn.removed) pawn.removed=true end
+    table.insert(scene,pawn)
+    table.insert(generated,pawn)
+    args.callback_function(pawn)
+    return pawn
+end
+drain()
+effects,pulses={},0
 local v=card("6C",90)
 local w=card("7H",92)
 local mystery=card("8D",94,true)
@@ -290,6 +328,17 @@ assert(mystery.is_face_down and not mystery.locked)
 mystery.resting=true
 drain()
 assert(v.locked and w.locked and mystery.is_face_down and check(w):find("Poder: 13 "))
+assert(#effects==8 and pulses==1)
+for _,o in ipairs(effects) do assert(o.removed and o.locked) end
+local pawn=generated[1]
+assert(#generated==1 and pawn.locked and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
+onLoad(onSave())
+assert(#generated==1 and not pawn.removed and #effects==8 and pulses==1)
+act(w,"Mover amarre")
+onPlayerPing(Player.White,{x=122,z=20})
+assert(pawn.p.x==124 and pawn.p.z==20 and pawn.p.y>mystery.p.y)
+act(w,"Mover amarre")
+onPlayerPing(Player.White,{x=92,z=0})
 local extra=card("9H",96,true)
 onObjectDrop("White",extra)
 drain()
@@ -312,6 +361,8 @@ function Player.White.getHandCount() return 1 end
 function Player.White.getHandTransform() return {position={x=-70,y=1,z=0}} end
 act(mystery,"Devolver Misterio a la mano")
 hand={mystery}
+drain()
+assert(#effects==16 and pulses==3 and pawn.removed)
 assert(mystery.p.x==-70 and mystery.is_face_down and mystery.use_hands)
 assert(not v.locked and not w.locked and not v.use_hands and not w.use_hands)
 assert(not status():find("8V") and not status():find("Materiales"))
@@ -332,9 +383,50 @@ onObjectDrop("White",mystery)
 drain()
 assert(mystery.locked and v.locked)
 assert(not onPlayerAction(Player.White,1,{mystery}))
+assert(#generated==2 and generated[2].removed)
 assert(not mystery.is_face_down and not mystery.locked and not v.locked and not w.locked)
 assert(not mystery.use_hands and not tryObjectRotate(mystery,0,180,"White",0,0))
 local other=card("unmanaged",200)
 assert(tryObjectRotate(other,0,180,"White",0,0))
 assert(onPlayerAction(Player.White,1,{other}))
 print("Tomo reveal and hand guards passed")
+
+for _,size in ipairs({2,4,5,6}) do
+    local root=card("A"..size,250+size*20,true)
+    root.id=({"3C","4C","5C","7C","8C","9S"})[size]
+    local testScene={root}
+    for i=1,size-1 do
+        local visible=card(tostring(i+1).."D",root.p.x+2*i)
+        table.insert(testScene,visible)
+    end
+    local old=scene
+    scene=testScene
+    onObjectDrop("White",root)
+    drain()
+    assert(#generated==2 and root.is_face_down==(size<=5))
+    if size<=5 then
+        assert(root.locked)
+        act(root,"Revelar Misterio")
+    else
+        for _,o in ipairs(scene) do assert(not o.locked and not o.is_face_down) end
+    end
+    scene=old
+end
+print("Máscara pawn passed")
+
+-- No inferred seat, and no removal of an unrelated figurine.
+local unrelated={type="Figurine"}
+function unrelated.getGUID() return "ffbbaa" end
+function unrelated.getGMNotes() return "" end
+function unrelated.destruct() error("unrelated pawn removed") end
+local root=card("5H",410,true)
+local left=card("6H",408)
+local right=card("8H",412)
+scene={root,left,right,unrelated}
+Player.White.seated=false
+onObjectDrop("White",root)
+drain()
+assert(#generated==2 and root.locked and status():find("Máscara"))
+act(root,"Revelar Misterio")
+assert(not root.locked)
+print("Unseated creator passed")
