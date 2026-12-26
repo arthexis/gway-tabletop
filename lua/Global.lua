@@ -807,22 +807,30 @@ local function adoptNative(color)
 end
 
 local function checkFace(color)
-    if not Player[color].host or busy or playing or duel or host then return end
+    if not Player[color].host then return end
+    local function reject(reason) printToColor("!face: "..reason,color) end
+    if busy then return reject("Operation in progress.") end
+    if duel then return reject("Duel active or interrupted.") end
+    if playing then return reject("Hand in progress.") end
+    if host then return reject("Local bridge enabled.") end
     local selected=Player[color].getSelectedObjects()
+    if #selected==0 then return reject("Nothing selected. Drag a box around one card.") end
+    if #selected>1 then return reject("Multiple objects selected.") end
     local card=selected[1]
-    if #selected~=1 or card.type~="Card" or card.is_face_down or not card.resting
-        or #card.getZones()>0 then return end
+    if card.type~="Card" then return reject("Select a loose card.") end
+    if card.is_face_down then return reject("Card is face down.") end
+    if not card.resting then return reject("Card is not resting.") end
     for _,seat in ipairs(Player.getAvailableColors()) do
         for i=1,Player[seat].getHandCount() do
             for _,held in ipairs(Player[seat].getHandObjects(i)) do
-                if held==card then return end
+                if held==card then return reject("Card is in a hand.") end
             end
         end
     end
+    if #card.getZones()>0 then return reject("Card is inside a zone.") end
     local id=card.getGMNotes():match("^gway:poker:(.+)$")
-    if valid[id] then
-        printToColor("Expected: "..id.." | CardID "..tostring(card.getData().CardID),color)
-    end
+    if not valid[id] then return reject("No valid GWay poker identity.") end
+    printToColor("Expected: "..id.." | CardID "..tostring(card.getData().CardID),color)
 end
 
 function onChat(message,sender)
