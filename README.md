@@ -3,6 +3,88 @@
 Local Python and Lua bridge for Tabletop Simulator and GWay MCP.
 [Roadmap and acceptance criteria](https://github.com/arthexis/gway-tabletop/issues/1).
 
+## Local Global updater (Windows, Python 3.11+ and Git)
+
+Use a trusted checkout after review. Save a separate **local JSON** copy of
+the live table first. Finish any hand. Close the in-game editor after saving
+all edits, external editor plug-ins and bridge clients. Keep the copy open.
+Do not move objects or change tables during the check. Save & Play reloads
+the last save and discards unsaved changes.
+
+From a clean full clone in PowerShell, use the merged sources on main.
+
+```powershell
+git switch main
+git pull --ff-only origin main
+$save = Read-Host 'Full path of your local TS_Save_#.json copy (without quotes)'
+py -3 tabletop.py update-global --save "$save" --to tomo --dry-run
+```
+
+Verify the table name, save path, commit and SHA-256 against the reviewed
+[manifest](tabletop.py). The default is dry-run. To update, use the following.
+
+```powershell
+py -3 tabletop.py update-global --save "$save" --to tomo --apply
+```
+
+1. At the NOW prompt, use TTS Save Game to overwrite that same copy within
+   120 seconds. Wait for the private script backup under
+   `$HOME\.gway-tabletop\backups`. It includes object scripts and XML and
+   should stay private. Keep your original game save separately.
+2. Recheck the table and confirm no pending edits. Type the exact
+   `SAVED CLEAN ...` phrase shown in the local terminal, or cancel.
+3. Wait for verified readback. Check the TTS console and table before saving
+   the updated copy. If reload is unverified, inspect TTS and the original
+   save before retrying. No automatic retry or restore occurs.
+
+If the manual save check stopped, first inspect the selected file and
+keep the previous copy. To observe a deliberate save of the separate local
+copy without requesting Save & Play, use this diagnostic instead of --apply.
+
+```powershell
+py -3 tabletop.py update-global --save "$save" --to tomo --check-save
+```
+
+At NOW, manually save the same local copy in TTS. The command sends only
+editor read requests. It waits up to ten seconds after event 6 for a stable,
+changed modification time. Identical bytes with a new timestamp are fine.
+The title and every saved Lua/XML pair must match exactly between files.
+Editor-only omissions cannot authorize changes on disk. On failure, check
+the timestamp, title or GUID/field diagnostic before any further attempt.
+Never touch timestamps or clear XML to get past a check.
+
+Use `--to poker` for the pinned Poker update. The tool accepts only known
+Poker or Tomo source digests, with CRLF normalized for source identification.
+The editor may omit exactly the last LF of an otherwise byte-identical,
+known Global Lua file. If the editor omits Global UI or sends an empty
+string, only XML 1.0 whitespace and well-formed comments can be absent.
+The dry run identifies these cases. It still stops for elements, CDATA,
+text, entities, malformed comments or any object difference. Never clear
+the XML or force Save & Play. After a successful dry run, use the same
+PowerShell --apply command above and follow the save and confirmation prompts.
+The backup includes both raw editor entries and the exact saved Global.
+The updater sends the original saved XML alongside the new Lua. Subsequent
+editor reads must match their respective preflight and reload snapshots.
+An omitted UI cannot prove byte-for-byte retention by TTS. Keep the original
+save and verify the XML in a separate updated save before replacing it.
+It rejects customized Lua, pending differences in scripts or XML, active
+Poker saves, and Tomo-to-Poker conversion. It checks the saved
+[top-level objects](https://kb.tabletopsimulator.com/custom-content/save-file-format/)
+against the complete live script list. Unusual scripted containers can
+therefore stop the update. It never writes the save file directly.
+
+The [External Editor API](https://api.tabletopsimulator.com/externaleditorapi/)
+uses loopback 39999 and callback 39998, shared with the bridge. Only requests
+0 and 1 are sent. Save & Play lists only Global with its unchanged XML.
+The callback and a fresh read must both match the complete expected snapshot.
+TTS supplies no authenticated session ID, editor dirty flag, unique table
+ID, correlated request ID or atomic compare-and-swap. An observed save event
+plus a changed selected file helps identify the table but cannot disambiguate
+identical sessions or invisible editor buffers. Stop on doubt. Keep both
+ports private on a trusted machine. Never forward them or publish this
+command as an MCP tool. A future integration could offer read-only version
+comparison and leave explicit confirmation and reload on the host.
+
 ## P5.1 · Use the built-in poker deck (experimental)
 
 No Python, image downloads or custom textures are needed to create this
@@ -436,3 +518,208 @@ Artist identities, individual effects, bonus triggers and seasonal abilities
 are not assigned. Effect is displayed as a budget only. Gold is tracked
 without a spending rule. P6 tests gameplay infrastructure and replay, not
 final card balance.
+
+## El Tomo del Poder
+
+Use a dedicated copy of the adopted save with no active hand or bridge. Keep
+the original. Use the local Global updater above with `--to tomo` to install
+[Tomo.lua](lua/Tomo.lua) in the copy. This standalone mode has no Poker, Masters or MCP handler.
+
+1. Place 1–4 loose face-up Ofrendas in a connected chain outside zones.
+   Use a common heading with optional quarter turns (+90°). The contact
+   test uses rotated collider rectangles, height and a 0.02 unit tolerance.
+2. As host, drop one face-down card touching or overlapping the chain.
+   When it settles, an Amarre forms automatically without selection.
+   Only the dropped card turns face up as an Ofrenda if it cannot form
+   an Amarre on the public table. Hands, zones, piles and cards being
+   manipulated are excluded. Check private chat for Poder.
+3. Right-click a Material for **Consultar Poder**, **Cruzar** (+90° once,
+   leave one aligned), **Alinear** (all at once) or **Mover amarre**.
+   For a move, ping empty table space with Tab at the destination of that
+   member. Leave room for the entire group outside zones. Cancel with
+   `!cancelar`. This translates locked cards together without pickup or snapping.
+4. On the face-down Material use **Revelar Misterio** to dissolve the
+   Amarre into visible Ofrendas or **Devolver Misterio a la mano** to send
+   only that Material face down to the host's first hand zone. The others
+   remain visible Ofrendas. Check your hand-zone settings before play.
+   Revealed Ofrendas and visible Materiales cannot flip back or enter hands.
+   They can return to a Tomo pile through the explicit return actions.
+
+The script blocks ordinary player flip actions and rotation requests, turns
+off hand capture for revealed cards, and reconciles native turns and zone
+entry against the last public position. This relies on TTS events. It cannot
+prevent a host editing a save, running other scripts or overriding physics.
+It never pulls a private card onto the table without a public return point.
+Use **Liberar Amarre inválido** only for recovery after a manual disruption.
+
+♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
+and Poker AD as AV (As de Velo). Poder follows Blackjack for upright visible
+Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
+Start all aces at 1 and promote one to 11 if doing so keeps the sum at
+or below 21. Every Amarre counts all aligned visible Materiales. If the minimum
+sum exceeds 21, Poder is `21 - (sum - 21) = 42 - sum`. In a five-card Amarre,
+10 + 10 + 5 + 4 gives 13 and A + 10 + 5 + 4 gives 20. Crossing a Material
+recalculates both ace values and the penalty from scratch. Four tens give Poder 2. A Misterio contributes no numeric value. Physical Windows checks remain pending.
+
+### Poder polarizado
+
+An Amarre starts aligned with a label such as `[20]` or `Espejo [20]`.
+Crossing a visible Material removes its numeric contribution. Recompute
+the entire Blackjack total and any excess penalty from the upright visible
+cards. Crossing the 9♥ alongside an ace gives `[11♥]`. Crossing the 5♠
+in a four-card Amarre with two tens changes `[17]` to `[20♠]`.
+
+A crossed visible suited card contributes one suit symbol, or two for
+J/Q/K. Each crossed Joker or Misterio contributes exactly one ★. The
+Misterio's role alone determines its symbol. Symbols follow saved Material
+order (Misterio first), regardless of crossing order. Keep at least one
+Material aligned. **Alinear** resets all polarities at once.
+
+**Estado del Tomo** and the read-only Lua `tomoSnapshot().groups` derive
+state from live orientations. Pasivo means all three flags are false.
+At the first crossing, even a Misterio or Joker, both `active` and
+`crossed` become true. With exactly one aligned Material, `fully_crossed`
+is also true (Totalmente Cruzado). For a two-card Amarre this happens on
+its first crossing. **Cruzar** disappears on crossed cards and on the
+last aligned Material. **Alinear** remains available on every
+Material while any card is crossed. Alignment returns to Pasivo. No MCP endpoint is added.
+
+### Pases y Suertes
+
+A Pase is a rule-recognized movement of a card or another game component.
+**Apuntar** moves a Máscara pawn to a valid new target. Free dragging
+alone does not qualify. A Suerte combines several Pases. Wait
+for the final settled destination before publishing a single receipt.
+
+- **Hacer una Ofrenda** is a play from the actor's own hand to a new public face-up Ofrenda.
+- **Tentar el Velo** takes the top card directly from the Mazo to a new public face-up Ofrenda.
+- **Jalar la Palanca** is a Suerte. With prior Ofrendas on the table, place the top card directly from the Mazo face down as the Misterio of a valid Amarre of 2–5 Materiales. A hand-origin Misterio can form an Amarre without triggering this Suerte. The receipt omits the hidden face and never repeats earlier Pases.
+- **Forjar un Pacto** is a Pase from the actor's own hand directly to another player's hand. The message identifies the two characters only. Custody does not change original ownership or ink.
+
+Native draws require a previously observed top GUID matching the departing
+card. Unknown origins, bottom draws, stale seat bindings, repositioning and
+reload stay silent. Validate native pickup, zone and drop callback order
+in a separate TTS save. Review any conflicting older Tomo text separately.
+
+Use **Nombre del personaje** to set your public character name. Clear it
+to use your public Steam name. If neither is available, the seat color is
+used. Only a publicly face-up card contributes a face to the message.
+For example, `Aristóteles Palimpsesto III: Hacer una Ofrenda → Ocho de Hilos`.
+Aces keep the established singular suit, as in As de Daga.
+
+### Nombrar Amarre
+
+Right-click any Material and choose **Nombrar Amarre** as host. The
+[dialog](https://api.tabletopsimulator.com/player/instance/#showinputdialog)
+starts with the current name. Enter up to 32 letters (including Spanish
+accents), digits, spaces or simple punctuation. Leave it blank to remove
+the name while keeping the Poder label. The five literal UTF-8 symbols **♠ ♣ ♥ ♦ ★** are also
+accepted, one character each. Symbols typed into a name never affect scoring. The saved
+name is passed unchanged to the [label and tooltip](https://api.tabletopsimulator.com/object/#createbutton).
+TTS does not guarantee glyph coverage or hover behavior on a zero-size
+button. Check both on Windows after reload. If a symbol is missing, use
+Daga, Hilo, Copa, Velo or Estrella in the name instead. The label follows the group along its outer edge, clear of the
+pawn, and disappears on dissolution. It never changes card names or ink.
+
+### Máscara
+
+A three-card Amarre is a Máscara. A seated host dropping its Misterio
+creates a native [PlayerPawn](https://api.tabletopsimulator.com/built-in-object/)
+above it, tinted with the creator's seat color. No seat means no inferred
+owner. Each Máscara gets its own pawn, even for the same seat. Drag that
+pawn onto a visible Ofrenda or a Material of another valid Amarre to
+**Apuntar**. The chat shows the public face of an Ofrenda or the group type,
+current Poder and optional public name. For example,
+`Aristóteles Palimpsesto III: Apuntar → Amarre de Poder 17 (Espejo)`. No mechanical effect is applied. Drop on the origin
+to clear the target. Invalid or ambiguous drops leave the link alone.
+
+The pawn follows its target until the target disappears, then returns
+home. Reload restores the original creator, mask ID, target type and ID
+and checks the saved pawn GUID and private marker. Dissolution removes
+only the origin's generated pawn wherever it is. Verify pickup permission,
+tint, height, drop targeting and save/reload in TTS before live play.
+
+### Señales de transición
+
+A brief ring of native BlockSquare particles contracts as an Amarre forms
+and expands when it dissolves. TTS [spawn sounds](https://api.tabletopsimulator.com/base/#spawnobject)
+provide one pulse for formation and two for dissolution. No audio download
+or music is involved. Set `particles` or `sounds` to false in Tomo.lua
+to disable either. Check timing, height and audibility in the client.
+
+### Escritura y dibujo
+
+On a visible, stationary adopted card outside hands and zones, hold TTS
+Scripting Button 1 and trace with the pointer. Release between strokes.
+Button 2 undoes one stroke. Up to 64 strokes of 256 samples per card.
+This uses [object vector lines](https://api.tabletopsimulator.com/object/#setvectorlines)
+and local coordinates, separate from the built-in table pencil. The script
+stores strokes under the managed identity, removes its display on pickup,
+rotation, concealment or container entry and repaints settled visible cards.
+Use a trusted solo save. The save itself contains the drawing data. Never
+write secrets. Native line rendering and transition timing need live checks.
+
+### Materiales, Ofrendas y mazos
+
+**Estado del Tomo** classifies loose adopted table cards as Ofrendas unless
+they belong to a valid Amarre. Its cards are Materiales, including exactly
+one hidden Material (Misterio). Contact alone never creates an Amarre.
+Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
+
+In a **separate saved copy**, sit at a player color and box-select one
+resting, face-down, adopted standard deck. In the table menu choose **Armar
+el Mazo**. This initial Suerte registers the existing Deck in place. The first use binds
+verified native CardIDs and original card slots to a seated Steam account.
+Keep a clean save. Unverifiable templates and identities are rejected.
+
+**Repeat Armar el Mazo** without selecting a replacement. Type REINICIAR in
+the private dialog to retire the registered generation, including the original
+adopted cards on the first reset, and create a clean face-down native Deck.
+Blank input cancels. Leave space five units left or right of the original
+position. The template and stroke keys survive. Physical GUIDs are replaced.
+Each slot is distinct, including identical faces and the two Joker identities.
+The template contains native CardIDs and logical identities only. A reset
+never copies scripts, arbitrary assets or live card artwork.
+
+The script checks the account, current generation, card order, poses, zones,
+group ownership, hand and stroke revisions before staging and before retirement.
+It refuses mixed groups, foreign hands, missing cards, unknown additions and
+older registrations without a verified template. Resolve these safely first.
+Do not interact or save during reset. A failed stage leaves the prior generation
+intact. TTS has no atomic batch deletion. An interrupted retirement blocks
+another generation. Reload the last clean save to recover. Keep saves private.
+
+- Each player has an independent face-down **Mazo** (the narrator's
+  **Tomo**). Draw, move and shuffle it with native controls. There is one
+  face-up **Pozo** for the entire table. It stays where placed when a Mazo
+  moves. The first visible deposit establishes its location. A single
+  card represents one remaining entry. Picking up that last card empties
+  the Pozo. No empty object is spawned.
+- **Limpiar la Mesa** is host-only. It gathers free, settled, face-up
+  Ofrendas into the common Pozo. Hands, zones, decks, held cards, locked
+  cards, unverified identities and active groups stay out. No ownership
+  transfer takes place. Batch order follows table enumeration. This is a
+  presentation choice, not a game rule.
+- Host: use **Devolver amarre** on a Material, enter e.g. `!orden 312`
+  for three cards and ping the corresponding face-down Mazo with Tab.
+  Alternatively, after specifying the order, hold scripting button 3 over
+  a Material and release it over your Mazo. A mismatched registered
+  Misterio blocks the return. Only the Misterio goes to the Mazo. The
+  visible Materiales go to the top of the shared Pozo in the given relative
+  order. For a selected visible single use **Insertar Ofrenda** and ping
+  the Pozo or a registered Mazo. Hidden identities stay private.
+- Reset removes only the confirmed generation's cards from the Pozo.
+  A mixed container is never destroyed wholesale. GUID and survivor order
+  are checked during extraction. Older experimental saves with multiple
+  private piles require recovery from the earlier clean copy.
+- Legacy locked pile: save a separate backup first. Resolve a pending
+  temporary reveal with the old extraction menu. Select only the top and
+  choose **Armar el Mazo**. This registers the original slots.
+  Keep the area clear and wait for the announcement before saving or
+  interacting. Conversion reuses originals with putObject and checks actual
+  member order. If interrupted, stop without saving and reload the backup.
+  Old controls apply only to unconverted saves.
+- Physical checks pending: try two seated accounts, native drag, shuffle,
+  deal, hand privacy, insertion order, independent Mazo movement, shared Pozo cleanup and selective reset,
+  single-card remainder GUIDs, migration of ink and save/reload. The engine
+  can override scripts and saved games are trusted. Use a test copy.
