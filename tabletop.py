@@ -21,11 +21,12 @@ LIMIT = 16 * 1024 * 1024
 TARGETS = {
     "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
               "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
-    "tomo": ("ccab53932804fa4efaa1efbbbac5473e60e9a091", "lua/Tomo.lua",
-             "9cab8a956c38bb2833b7ba3a616fe52bda08f1d20d3dc62f6e2ab0f8f0687124"),
+    "tomo": ("f4075462e86315013a0d08740d7b7b7a60523daa", "lua/Tomo.lua",
+             "b57b8ea659245d360ee42760d4352f7bbbcfa2bc2840d4af7f15a0ea44c9adab"),
 }
 # Only known Poker sources can migrate to Tomo. Never discard a Tomo state.
 SOURCES = {
+    "9cab8a956c38bb2833b7ba3a616fe52bda08f1d20d3dc62f6e2ab0f8f0687124": "tomo",  # ccab539
     "f81d41b96d96113cdbcf4fe34b46d6e19bfe50d31302d0e261bd4c9b3a5b8ea6": "tomo",  # 6eeaa9c
     "5dd9988e6635ea1b827017c90cbfafdf7dfe09407988e6325fe0bd5a64b36f2f": "tomo",  # cb505cc
     "4fa96f945ee40add35a4428b89345261c02bd347a76ce16c551907e046fc1087": "poker",  # b592ac5
