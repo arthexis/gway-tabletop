@@ -512,8 +512,9 @@ creates a native [PlayerPawn](https://api.tabletopsimulator.com/built-in-object/
 above it, tinted with the creator's seat color. No seat means no inferred
 owner. Each Máscara gets its own pawn, even for the same seat. Drag that
 pawn onto a visible Ofrenda or a Material of another valid Amarre to
-**Apuntar**. The chat names the public face or the target group. An unnamed
-group uses its type. No mechanical effect is applied. Drop on the origin
+**Apuntar**. The chat shows the public face of an Ofrenda or the group type,
+current Poder and optional public name. For example,
+`Aristóteles Palimpsesto III: Apuntar → Amarre de Poder 13 (Espejo)`. No mechanical effect is applied. Drop on the origin
 to clear the target. Invalid or ambiguous drops leave the link alone.
 
 The pawn follows its target until the target disappears, then returns

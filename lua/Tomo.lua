@@ -405,7 +405,7 @@ local function inspect(g,creating)
         if #cards==4 then power=21-2*(power-21)
         elseif #cards==5 then power="pendiente (suma "..power..")" end
     end
-    return {cards=cards,aligned=aligned,text="Poder: "..power.." | "..table.concat(labels,", ")}
+    return {cards=cards,aligned=aligned,power=power,text="Poder: "..power.." | "..table.concat(labels,", ")}
 end
 
 local function kind(g)
@@ -494,8 +494,10 @@ local function pointPawn(g,pawn,color)
                 and pos.y>=b.p.y-0.05 and pos.y<=b.p.y+3 then
                 local other=owner[o.getGUID()]
                 local k,key,text
-                if other and inspect(other) then
-                    k,key,text="Amarre",other.id,other.name or kind(other)
+                local state=other and inspect(other)
+                if state then
+                    k,key="Amarre",other.id
+                    text=kind(other).." de Poder "..state.power..(other.name and " ("..other.name..")" or "")
                 elseif not other and o.resting and not o.getLock() and not o.is_face_down then
                     k,key,text="Ofrenda",o.getGUID(),publicFace(o)
                 end

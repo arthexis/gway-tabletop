@@ -20,8 +20,10 @@ local function copy(t)
     return x
 end
 JSON={encode=copy,decode=copy}
+local nextCardId=0
 local function card(id,x,down)
-    local guid=string.format("%06x",#scene+1)
+    nextCardId=nextCardId+1
+    local guid=string.format("%06x",nextCardId)
     local o={type="Card",resting=true,is_face_down=down or false,p={x=x,y=1,z=0},
         r={x=0,y=0,z=down and 180 or 0},use_grid=true,use_snap_points=true,use_hands=true,
         menu={},zones={},id=id}
@@ -703,7 +705,7 @@ assert(onSave().groups[1].target_id==named.getGUID())
 act(m2,"Nombrar Amarre")
 dialog("La Luna","White")
 aim(p1,m2)
-assert(#chat==2 and chat[2]=="Rafael: Apuntar → La Luna")
+assert(#chat==2 and chat[2]=="Rafael: Apuntar → Máscara de Poder 9 (La Luna)")
 assert(onSave().groups[1].target_id==g2.id and onSave().groups[1].target_type=="Amarre")
 onLoad(onSave())
 assert(#generated==count and p1.p.x>20 and p1.p.x<21 and #chat==2)
@@ -712,6 +714,21 @@ onPlayerPing(Player.White,{x=30,z=10})
 assert(p1.p.z==10 and p2.p.z==10)
 aim(p1,m1)
 assert(not onSave().groups[1].target_id and p1.p.x==0 and #chat==2)
+local mirror=card("AC",80,true)
+card("10D",82)
+card("9D",84)
+card("6D",86)
+onObjectDrop("White",mirror)
+drain()
+aim(p1,mirror)
+assert(chat[3]=="Rafael: Apuntar → Amarre de Poder 13")
+aim(p1,m1)
+act(mirror,"Nombrar Amarre")
+dialog("Espejo","White")
+aim(p1,mirror)
+assert(chat[4]=="Rafael: Apuntar → Amarre de Poder 13 (Espejo)")
+act(mirror,"Revelar Misterio")
+assert(not onSave().groups[1].target_id and p1.p.x==0)
 aim(p1,named)
 local function destroy(o)
     onObjectDestroy(o)
