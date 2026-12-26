@@ -25,6 +25,7 @@ jobs:
       - run: lua5.2 tests/operations.lua
       - run: lua5.2 tests/ranking.lua
       - run: lua5.2 tests/native.lua
+      - run: lua5.2 tests/tomo.lua
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

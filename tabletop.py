@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parent
 LIMIT = 16 * 1024 * 1024
 # Source-only pins. Updating a release requires review of this manifest.
 TARGETS = {
-    "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
-              "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
+    "poker": ("2e964b55955f93748b560efe361c86bd7b2c8a8b", "lua/Global.lua",
+              "2eca5bc94a80f2ba512a2296f79ddf10568716139e752e6b93729e1609c8c83e"),
     "tomo": ("7ca6ada5b2340e0c2eef2291cb9397280665bd65", "lua/Tomo.lua",
              "5dddc9a52fead504699a21f17c944b0ce7df5c9a08e4f1b4b78562890a74724e"),
 }
@@ -35,7 +35,7 @@ SOURCES = {
     "4fa96f945ee40add35a4428b89345261c02bd347a76ce16c551907e046fc1087": "poker",  # b592ac5
     "be7012f4113c78ec63259f11cd98b0d49866679005cd5e85bfff977d50938180": "tomo",  # d96b4d9
     "0696619e4979b7f43d9a14482bf5925eed22f3d3635be0b30091167083631a37": "tomo",  # c4a86e5
-    "2eca5bc94a80f2ba512a2296f79ddf10568716139e752e6b93729e1609c8c83e": "poker",
+    "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec": "poker",  # diagnostic builds accepted as input only
     **{values[2]: mode for mode, values in TARGETS.items()},
 }
 

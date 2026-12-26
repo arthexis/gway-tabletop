@@ -202,3 +202,11 @@ class Update(unittest.TestCase):
 
     def test_bad_readback(self):
         self.rejects("readback", 1)
+
+
+class ReleasePins(unittest.TestCase):
+    def test_targets_match_reviewed_checkout(self):
+        for mode, (_, path, expected) in app.TARGETS.items():
+            with self.subTest(mode=mode):
+                source = (app.ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(app.digest(source), expected)
