@@ -85,6 +85,48 @@ ports private on a trusted machine. Never forward them or publish this
 command as an MCP tool. A future integration could offer read-only version
 comparison and leave explicit confirmation and reload on the host.
 
+### Remember one trusted local save
+
+Use a separate private local copy with a unique save name. Bind only a known
+Global of the selected rulebook, after saving scripts and closing editors.
+A one-time binding verifies a deliberate save to that slot. Check the displayed
+path and title, save over the same slot at NOW, then type YES. No reload occurs.
+
+```powershell
+py -3 tabletop.py bind-global --save "$save" --to tomo
+```
+
+For later updates from a trusted reviewed checkout on main, stop play and
+close editors and bridge clients before running these commands.
+
+```powershell
+git pull --ff-only origin main
+py -3 tabletop.py update-bound
+```
+
+**Running update-bound authorizes Save & Play for the bound copy.** At NOW,
+save over that exact slot once in TTS and wait without interacting. A verified
+save triggers backup and reload without another phrase. Already current exits
+without a reload. After checking the console and table, save the updated slot
+in TTS to persist the new version. Keep your independent backup.
+
+The [External Editor API](https://api.tabletopsimulator.com/externaleditorapi/)
+reports a save through message 6. It provides no documented command to save
+current play, no slot ID in that notification and no way to certify unsent
+editor buffers. The tool also requires a stable file rewrite, matching editor
+scripts/XML and an unchanged binding before sending message 1. Do not proceed
+with unsaved editor buffers, concurrent writers or indistinguishable copies.
+
+The local record at `$HOME\.gway-tabletop\bound-save.json` stores the resolved
+path, rulebook, script digest, status and a fingerprint of title, scripts, XML
+and sorted native card GUIDs including contained cards. This is a conservative
+update check, separate from persistent gameplay identity. Order and positions
+may change. At least one card with a distinct GUID is required. Changed card
+population, reset, folder, title, scripts or XML requires inspection and a
+fresh explicit bind. Never search for a substitute save. If reload fails or
+is interrupted, inspect the console and saved version before binding again.
+Keep the record private. Use update-global for manual migrations.
+
 ## P5.1 · Use the built-in poker deck (experimental)
 
 No Python, image downloads or custom textures are needed to create this

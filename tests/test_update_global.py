@@ -369,6 +369,97 @@ class Update(unittest.TestCase):
         self.rejects("readback", 1)
 
 
+    def bind(self):
+        self.table["ObjectStates"].append(dict(Name="Card", GUID="123abc"))
+        self.path.write_text(json.dumps(self.table), encoding="utf8")
+        self.ctx.enter_context(patch.dict(app.SOURCES, {app.digest(b"old"): "tomo",
+                                                      app.digest(b"new"): "tomo"}))
+        with patch("builtins.input", return_value="YES"):
+            app.main(["bind-global", "--save", str(self.path), "--to", "tomo"])
+        self.assertTrue(all(p["messageID"] == 0 for p in self.calls))
+        self.calls.clear()
+
+    def bound_reject(self, sends=0):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            app.main(["update-bound"])
+        self.assertEqual(sum(p["messageID"] == 1 for p in self.calls), sends)
+
+    def test_bound_cli_and_repeat(self):
+        self.bind()
+        with patch("builtins.input", side_effect=AssertionError("No repeated phrase")):
+            app.main(["update-bound"])
+        self.assertEqual([m["messageID"] for m in self.calls], [0, 0, 0, 1, 0])
+        self.assertEqual(self.live[0]["ui"], "<UI/>")
+        self.assertEqual(self.live[1]["script"], "object")
+        self.assertEqual(len(list((app.binding_file().parent / "backups").glob("*.json"))), 1)
+        raw = app.binding_file().read_text()
+        self.assertNotIn("123abc", raw)
+        self.assertNotIn("<Panel/>", raw)
+        self.assertEqual(app.read_binding()["current"], app.digest(b"new"))
+        self.table["LuaScript"] = "new"
+        self.path.write_text(json.dumps(self.table), encoding="utf8")
+        self.calls.clear()
+        app.main(["update-bound"])
+        self.assertEqual(self.calls, [{"messageID": 0}])
+
+    def test_bound_wrong_slot_or_population(self):
+        self.bind()
+        for changes in (dict(SaveName="Other"), dict(LuaScript="new"),
+                        dict(ObjectStates=[self.table["ObjectStates"][0], dict(Name="Card", GUID="abcdef")])):
+            self.path.write_text(json.dumps(dict(self.table, **changes)), encoding="utf8")
+            self.bound_reject()
+        self.assertFalse(self.calls)
+
+    def test_bound_changed_folder(self):
+        self.bind()
+        folder = self.home / "elsewhere"
+        folder.mkdir()
+        self.path.rename(folder / self.path.name)
+        self.bound_reject()
+        self.assertFalse(self.calls)
+
+    def test_bound_pending_edits(self):
+        self.bind()
+        self.live[1]["script"] = "uncommitted"
+        self.bound_reject()
+
+    def test_bound_accidental_save(self):
+        self.bind()
+        self.mode = "wrong save"
+        with patch.object(app.time, "sleep"):
+            self.bound_reject()
+
+    def test_bound_switched_at_save(self):
+        self.bind()
+        original = self.output
+
+        def switch(*args, **kwargs):
+            if "NOW" in args[0]:
+                self.table["ObjectStates"][1]["GUID"] = "abcdef"
+                self.path.write_text(json.dumps(self.table), encoding="utf8")
+            original(*args, **kwargs)
+
+        with patch.object(app, "print", switch):
+            self.bound_reject()
+
+    def test_bound_interrupted_reload_cannot_replay(self):
+        self.bind()
+        self.mode = "lua"
+        self.bound_reject(1)
+        self.assertEqual(json.loads(app.binding_file().read_text())["status"], "pending")
+        self.calls.clear()
+        self.bound_reject()
+        self.assertFalse(self.calls)
+
+    def test_bound_cancel_rebind(self):
+        self.bind()
+        previous = app.binding_file().read_bytes()
+        with patch("builtins.input", return_value="NO"), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            app.main(["bind-global", "--save", str(self.path), "--to", "tomo"])
+        self.assertEqual(app.binding_file().read_bytes(), previous)
+        self.assertTrue(all(p["messageID"] == 0 for p in self.calls))
+
+
 class ReleasePins(unittest.TestCase):
     def test_targets_match_reviewed_checkout(self):
         for mode, (_, path, expected) in app.TARGETS.items():
