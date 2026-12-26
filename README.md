@@ -471,10 +471,9 @@ and Poker AD as AV (As de Velo). Poder follows Blackjack for upright visible
 Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
 Start all aces at 1 and promote one to 11 if doing so keeps the sum at
 or below 21. Every Amarre counts all aligned visible Materiales. If the minimum
-sum exceeds 21, Poder is `21 - 2 * (sum - 21)`. In a five-card Amarre,
-10 + 10 + 5 + 4 gives 5 and A + 10 + 5 + 4 gives 20. Crossing a Material
-recalculates both ace values and the penalty from scratch. Pending a ruling
-on a lower bound, the literal formula gives −1 through −17 for sums 32–40. A Misterio contributes no numeric value. Physical Windows checks remain pending.
+sum exceeds 21, Poder is `21 - (sum - 21) = 42 - sum`. In a five-card Amarre,
+10 + 10 + 5 + 4 gives 13 and A + 10 + 5 + 4 gives 20. Crossing a Material
+recalculates both ace values and the penalty from scratch. Four tens give Poder 2. A Misterio contributes no numeric value. Physical Windows checks remain pending.
 
 ### Poder polarizado
 
@@ -482,7 +481,7 @@ An Amarre starts aligned with a label such as `[20]` or `Espejo [20]`.
 Crossing a visible Material removes its numeric contribution. Recompute
 the entire Blackjack total and any excess penalty from the upright visible
 cards. Crossing the 9♥ alongside an ace gives `[11♥]`. Crossing the 5♠
-in a four-card Amarre with two tens changes `[13]` to `[20♠]`.
+in a four-card Amarre with two tens changes `[17]` to `[20♠]`.
 
 A crossed visible suited card contributes one suit symbol, or two for
 J/Q/K. Each crossed Joker or Misterio contributes exactly one ★. The
@@ -537,7 +536,7 @@ owner. Each Máscara gets its own pawn, even for the same seat. Drag that
 pawn onto a visible Ofrenda or a Material of another valid Amarre to
 **Apuntar**. The chat shows the public face of an Ofrenda or the group type,
 current Poder and optional public name. For example,
-`Aristóteles Palimpsesto III: Apuntar → Amarre de Poder 13 (Espejo)`. No mechanical effect is applied. Drop on the origin
+`Aristóteles Palimpsesto III: Apuntar → Amarre de Poder 17 (Espejo)`. No mechanical effect is applied. Drop on the origin
 to clear the target. Invalid or ambiguous drops leave the link alone.
 
 The pawn follows its target until the target disappears, then returns

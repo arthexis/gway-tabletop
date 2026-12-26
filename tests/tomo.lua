@@ -113,7 +113,7 @@ assert(create({a,b})=="")
 act(b,"Revelar Misterio")
 assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands and not b.is_face_down)
 local result=create({e,d,c,b,a})
-assert(result:find("Poder: 19 ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
+assert(result:find("Poder: 20 ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
 assert(not result:find("KD") and not result:find("KV"))
 for _,o in ipairs({b,a,c,d}) do act(o,"Cruzar") end
 assert(not e.menu["Cruzar"])
@@ -653,9 +653,9 @@ print("Tomo public action log passed")
 
 for _,case in ipairs({
     {{"AS","AH"},12}, {{"AS","AD","9C"},21}, {{"AC","KH"},21},
-    {{"AS","AH","JD"},12}, {{"JH","QC","KS"},3},
-    {{"10S","6D","5H"},21}, {{"10S","6D","6H"},19}, {{"10S","9D","6H"},13},
-    {{"9H","8D","6S","AC"},15},
+    {{"AS","AH","JD"},12}, {{"JH","QC","KS"},12},
+    {{"10S","6D","5H"},21}, {{"10S","6D","6H"},20}, {{"10S","9D","6H"},17},
+    {{"9H","8D","6S","AC"},18},
     {{"5D","6S"},11},
 }) do
     scene,hand,whiteHand={},{},{}
@@ -724,12 +724,12 @@ card("6D",86)
 onObjectDrop("White",mirror)
 drain()
 aim(p1,mirror)
-assert(chat[3]=="Rafael: Apuntar → Amarre de Poder 13")
+assert(chat[3]=="Rafael: Apuntar → Amarre de Poder 17")
 aim(p1,m1)
 act(mirror,"Nombrar Amarre")
 dialog("Espejo","White")
 aim(p1,mirror)
-assert(chat[4]=="Rafael: Apuntar → Amarre de Poder 13 (Espejo)")
+assert(chat[4]=="Rafael: Apuntar → Amarre de Poder 17 (Espejo)")
 act(mirror,"Revelar Misterio")
 assert(not onSave().groups[1].target_id and p1.p.x==0)
 aim(p1,named)
@@ -785,7 +785,7 @@ caption(x,"Espejo [11★♥]")
 act(x[1],"Alinear")
 caption(x,"Espejo [20]")
 x=polarized({"7H","10D","QC","5S"})
-caption(x,"[13]")
+caption(x,"[17]")
 tap(x,4)
 caption(x,"[20♠]")
 tap(x,3)
@@ -793,7 +793,7 @@ caption(x,"[10♣♣♠]")
 tap(x,2)
 caption(x,"[0♦♣♣♠]")
 act(x[2],"Alinear")
-caption(x,"[13]")
+caption(x,"[17]")
 x=polarized({"4D","AS","AH","JC"})
 caption(x,"[12]")
 tap(x,4)
@@ -855,23 +855,24 @@ print("Tomo crossing states passed")
 
 -- Five cards: every aligned visible Material counts, even above 21.
 x=polarized({"KS","10C","10D","5H","4S"})
-caption(x,"[5]")
+caption(x,"[13]")
 tap(x,5)
-caption(x,"[13♠]")
+caption(x,"[17♠]")
 tap(x,4)
 caption(x,"[20♥♠]")
 onLoad(onSave())
 caption(x,"[20♥♠]")
 act(x[1],"Alinear")
-caption(x,"[5]")
+caption(x,"[13]")
 x=polarized({"KS","AC","10D","5H","4S"})
 caption(x,"[20]")
 tap(x,3)
 caption(x,"[20♦]") -- Ace now counts as eleven.
 for n=2,10 do
     x=polarized({"KS","10C","10D","10H",n.."S"})
-    local expected=21-2*(30+n-21)
+    local expected=12-n
     assert(tomoSnapshot().groups[1].power==expected)
     caption(x,"["..expected.."]")
 end
+caption(x,"[2]") -- Four tens, sum 40.
 print("Tomo five-card scoring passed")
