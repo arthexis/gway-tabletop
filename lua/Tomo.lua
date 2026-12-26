@@ -176,7 +176,7 @@ local entries={
     {1,"amarre","Amarre","Conjunto conectado de dos a cinco Materiales. El único Material boca abajo es el Misterio."},
     {1,"mascara","Máscara","Amarre de tres Materiales con peón propio del color de su creador cuando se conoce."},
     {1,"palos","Palos","♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo."},
-    {1,"pase","Pase","Normalmente mueve una carta."},
+    {1,"pase","Pase","Movimiento reconocido por las reglas de una carta u otro objeto del juego, como el peón de una Máscara. No todo arrastre constituye un Pase."},
     {1,"poder","Poder","Valor del Amarre calculado con los Materiales visibles alineados."},
     {2,"formar","Formación","Suelta una carta boca abajo tocando de una a cuatro Ofrendas visibles conectadas. Si la colocación pública es inválida, solo se revela la carta colocada."},
     {2,"disolver","Disolución","Revelar el Misterio o devolverlo oculto a la mano deja los demás Materiales como Ofrendas. Las cartas reveladas no vuelven a la mano ni se ocultan."},
@@ -202,7 +202,7 @@ for _,entry in ipairs(entries) do
     byId[entry[2]]=entry
 end
 local vocabulary={
-    Pase={hand={offering=byId.mano[3],transfer=byId.pacto[3]},deck={offering=byId.velo[3]}},
+    Pase={pawn={point=byId.apuntar[3]},hand={offering=byId.mano[3],transfer=byId.pacto[3]},deck={offering=byId.velo[3]}},
     Suerte={deck={amarre=byId.jalar[3]}}
 }
 local grants={}
@@ -720,7 +720,7 @@ local function pointPawn(g,pawn,color)
         g.target_type,g.target_id=nil,nil
     elseif target and (target~=g.target_type or id~=g.target_id) then
         g.target_type,g.target_id=target,id
-        printToAll(displayName(color)..": "..byId.apuntar[3].." → "..label)
+        printToAll(displayName(color)..": "..vocabulary.Pase.pawn.point.." → "..label)
     end
     placePawn(g,pawn)
 end

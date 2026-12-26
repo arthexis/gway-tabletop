@@ -1000,7 +1000,7 @@ do
     end
     menu["Administrar Tomo"]("Blue")
     assert(not edit)
-    for _,pair in ipairs({{"Glosario","palos","Daga"},{"Reglas","suma","42 menos"},
+    for _,pair in ipairs({{"Glosario","pase","peón de una Máscara"},{"Glosario","palos","Daga"},{"Reglas","suma","42 menos"},
         {"Pases","mano","Hacer una Ofrenda"},{"Suertes","ejemplo","Ejemplo ilustrativo"}}) do
         local title,key,needle=table.unpack(pair)
         assert(not read("White",title,needle))
@@ -1062,6 +1062,6 @@ do
     for _,t in ipairs(tabs) do
         assert(not t.body:find("Jalar") and not t.body:find("Apuntar") and not t.body:find("7656119"))
     end
-    assert(#chat==before+1) -- only the public deck extraction
+    assert(#chat==before) -- hidden extraction and private grants stay silent
 end
 print("Private Tomo notebook passed")
