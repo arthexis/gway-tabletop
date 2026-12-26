@@ -917,7 +917,11 @@ local native = {
                 onObjectRandomize(deck,"White")
             end
             function deck.takeObject(args)
-                local v=table.remove(cards,args.index+1)
+                local idx=args.index and args.index+1
+                if args.guid then
+                    for i,c in ipairs(cards) do if c.getGUID()==args.guid then idx=i end end
+                end
+                local v=table.remove(cards,assert(idx))
                 v.setPosition(args.position)
                 v.setRotation(args.rotation)
                 table.insert(scene,v)
@@ -986,10 +990,10 @@ local native = {
     local r=onSave().arms[alice]
     for _,o in ipairs(scene) do assert(o.type=="Deck" or o.removed) end
     assert(not r.failed and #onSave().groups==0,msg)
-    local upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(r.up)
+    local upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(onSave().well.up)
     assert(upper.contents[1]==hidden and upper.is_face_down)
     assert(lower.contents[1]==second and lower.contents[2]==first)
-    assert(lower.sticky and not lower.is_face_down and not lower.use_hands)
+    assert(not lower.sticky and not lower.is_face_down and not lower.use_hands)
     assert(not menu["Seleccionar mi mazo"])
     lower.p.x=-25
     onObjectDrop("White",lower)
@@ -998,14 +1002,14 @@ local native = {
     upper.p.x=-16
     onObjectDrop("White",upper)
     drain()
-    assert(lower.p.x==-16 and upper.p.y>lower.p.y)
+    assert(lower.p.x==-25 and upper.p.x==-16)
     assert(not tryObjectEnterContainer(upper,lower))
-    assert(upper.p.y>lower.p.y and not upper.locked and not lower.locked)
+    assert(not upper.locked and not lower.locked)
     onLoad(onSave())
     upper.shuffle()
     assert(lower.contents[1]==second)
     local drawn=lower.takeObject({index=0,position={x=29,y=1,z=0},rotation={x=0,y=0,z=0}})
-    assert(onSave().arms[alice].up==first.getGUID() and drawn==second and not drawn.use_hands)
+    assert(onSave().well.up==first.getGUID() and drawn==second and not drawn.use_hands)
     remove(e)
     onLoad(onSave())
     arm(upper,"Blue")
@@ -1025,7 +1029,7 @@ local native = {
     r=onSave().arms[alice]
     assert(not r.failed and not pile() and #scene==2,msg)
     assert(onSave().ink["tomo/"..r.family.."/2"])
-    upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(r.up)
+    upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(onSave().well.up)
     assert(upper.contents[1]==list[1] and upper.contents[2]==list[3])
     assert(lower.contents[1]==list[2] and lower.contents[2]==list[4])
 
@@ -1159,7 +1163,7 @@ local native = {
     local private=draw(two,29)
     private.flip()
     hand={private}
-    local other=card("JH",37)
+    local other=enable(card("JH",37))
     local lone=enable(card("4H",44,true))
     local visible=enable(card("AD",46))
     onObjectDrop("White",lone)
@@ -1170,15 +1174,16 @@ local native = {
     st.ink[mark]={{{x=4,z=0},{x=5,z=0}}}
     onLoad(st)
     menu["Limpiar la Mesa"]("Blue")
-    assert(not onSave().arms[alice].up)
+    assert(not onSave().well.up)
     menu["Limpiar la Mesa"]("White")
     drain()
-    assert(onSave().arms[alice].up==ca.getGUID() and onSave().arms[bob].up==cb.getGUID())
-    assert(hand[1]==private and private.p.x==29 and other.p.x==37)
+    local common=getObjectFromGUID(onSave().well.up)
+    assert(#common.contents==3 and common.contents[1]==ca and common.contents[2]==cb and common.contents[3]==other)
+    assert(hand[1]==private and private.p.x==29)
     assert(#onSave().groups==1 and onSave().ink[mark][1][1].x==4)
     onLoad(onSave())
-    assert(ca.p.x==0 and cb.p.x==50)
-    ca.p.x=-25
+    assert(getObjectFromGUID(onSave().well.up)==common)
+    common.p.x=-25
     local hover=Player.White.getHoverObject
     act(visible,"Devolver amarre")
     onChat("!orden 12",Player.White)
@@ -1189,9 +1194,74 @@ local native = {
     Player.White.getHoverObject=hover
     drain()
     assert(#onSave().groups==0 and currentDeck(alice).contents[1]==lone,msg)
-    local well=getObjectFromGUID(onSave().arms[alice].up)
-    assert(well.contents[1]==visible and well.contents[2]==ca and well.p.x==0)
-    assert(cb.p.x==50 and private.p.x==29)
-    print("Owner routing, cleanup and assembly passed")
+    local well=getObjectFromGUID(onSave().well.up)
+    assert(well.contents[1]==visible and well.contents[2]==ca and well.p.x==-25)
+    assert(well.contents[3]==cb and well.contents[4]==other and private.p.x==29)
+    print("Common Pozo cleanup and return passed")
+    scene,whiteHand,hand,chat={},{},{},{}
+    onLoad("")
+    local da,db=deck(0),deck(50)
+    arm(da,"White")
+    arm(db,"Blue")
+    local x,y=draw(da,17),draw(db,25)
+    x.flip()
+    y.flip()
+    local saved=onSave()
+    local k1="tomo/"..saved.arms[alice].family.."/1"
+    local k2="tomo/"..saved.arms[bob].family.."/1"
+    saved.ink[k1]={{{x=10,z=0},{x=11,z=0}}}
+    saved.ink[k2]={{{x=20,z=0},{x=21,z=0}}}
+    onLoad(saved)
+    local function collect()
+        menu["Limpiar la Mesa"]("White")
+        drain()
+        onLoad(onSave())
+        return getObjectFromGUID(onSave().well.up)
+    end
+    local common=collect()
+    assert(common.contents[1]==x and common.contents[2]==y)
+    assert(collect()==common)
+    reset()("REINICIAR","White")
+    drain()
+    saved=onSave()
+    assert(saved.arms[alice].generation==2 and saved.arms[bob].generation==1,msg)
+    assert(saved.well.up==y.getGUID() and not y.is_face_down and not y.locked)
+    assert(saved.ink[k1][1][1].x==10 and saved.ink[k2][1][1].x==20)
+    assert(collect()==y)
+    menu["Armar el Mazo"]("Blue")
+    dialogs.Blue("REINICIAR","Blue")
+    drain()
+    assert(onSave().arms[bob].generation==2 and not onSave().well.up,msg)
+    assert(not next(onSave().well.members) and #scene==2)
+    scene={}
+    onLoad("")
+    local left,right=deck(0),deck(50)
+    for _,face in ipairs({"2C","6D"}) do
+        left=left.putObject(enable(card(face,0,true)),0)
+        right=right.putObject(enable(card(face,50,true)),0)
+    end
+    arm(left,"White")
+    arm(right,"Blue")
+    local survivors={}
+    for i=1,2 do
+        local x,y=draw(left,16+i*4),draw(right,30+i*4)
+        x.flip()
+        y.flip()
+        survivors[i]=y
+    end
+    drain()
+    local mixed=collect()
+    assert(#mixed.contents==4)
+    local prior=reset()
+    mixed.contents[1],mixed.contents[2]=mixed.contents[2],mixed.contents[1]
+    prior("REINICIAR","White")
+    assert(onSave().arms[alice].generation==1 and #mixed.contents==4)
+    reset()("REINICIAR","White")
+    drain()
+    onLoad(onSave())
+    assert(onSave().arms[alice].generation==2 and onSave().arms[bob].generation==1,msg)
+    assert(getObjectFromGUID(onSave().well.up)==mixed and #mixed.contents==2)
+    assert(mixed.contents[1]==survivors[1] and mixed.contents[2]==survivors[2])
+    print("Shared Pozo selective retirement passed")
 
 end

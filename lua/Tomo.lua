@@ -31,12 +31,13 @@ local function accountId(color)
     return id
 end
 
+local well={members={}}
 local function linked(o)
     if o and o.getGUID then
         local guid=o.getGUID()
+        if well.up==guid then return well,"up" end
         for id,p in pairs(arms) do
             if p.down==guid then return p,"down",id end
-            if p.up==guid then return p,"up",id end
         end
     end
 end
@@ -261,9 +262,9 @@ function onObjectLeaveContainer(container,o)
         if last then
             pair[lane]=last.getGUID()
             last.use_hands=lane=="down"
-            last.sticky=lane=="up"
+            last.sticky=false
         end
-        if lane=="up" then o.use_hands=false end
+        if lane=="up" then well.members[o.getGUID()]=nil o.use_hands=false end
     end
     if container.type~="Deck" or loading then return end
     startMove(o,"deck",o.held_by_color)
@@ -304,6 +305,7 @@ local function awaitPlacement(o,color)
 end
 
 function onObjectPickUp(color,o)
+    if not loading and o.type=="Card" and linked(o)==well then well.up=nil well.members={} end
     if linked(o) then return end
     if drops[o.getGUID()] or (origins[o] and origins[o].scripted) then origins[o]=nil end
     if not origins[o] then fromHand(o,color,1) end
@@ -1026,8 +1028,11 @@ end
 local function fits(p,o)
     local list=records(o)
     if #list==0 then return false end
+    local used={}
     for _,m in ipairs(list) do
+        if used[m.guid] then return false end
         if not p.members[m.guid] or p.members[m.guid]~=identity(m.gm_notes) then return false end
+        used[m.guid]=true
     end
     return true
 end
@@ -1035,7 +1040,7 @@ end
 local function setLane(p,k,o)
     p[k]=o and o.getGUID() or nil
     if o then
-        o.sticky=k=="up"
+        o.sticky=false
         o.use_hands=k=="down"
         o.interactable=true
         o.setLock(false)
@@ -1050,27 +1055,17 @@ local function attach(p,id,guid,face,seen)
     p.members[guid],claims[guid]=face,id
 end
 
-local function restack(p,pos)
-    local y=pos.y
-    for _,k in ipairs({"up","down"}) do
-        if p[k] then
-            local o=assert(getObjectFromGUID(p[k]))
-            local h=o.getBoundsNormalized().size.y
-            o.setPosition({x=pos.x,y=y+h/2,z=pos.z})
-            y=y+h+0.003
-            setLane(p,k,o)
-        end
-    end
-end
-
 local function ready(p)
     if p.failed or p.reset or loading or dealing then return false end
-    for _,k in ipairs({"up","down"}) do
-        if p[k] then
-            local o=getObjectFromGUID(p[k])
-            if not o or not fits(p,o) or o.held_by_color or o.spawning or not publicTable(o)
-                or o.is_face_down~=(k=="down") or not o.resting then return false end
-        end
+    local k=p==well and "up" or "down"
+    if not p[k] then return p~=well or not next(well.members) end
+    local o=getObjectFromGUID(p[k])
+    if not o or not fits(p,o) or o.held_by_color or o.spawning or not publicTable(o)
+        or o.is_face_down~=(k=="down") or not o.resting then return false end
+    if p==well then
+        local count=0
+        for _ in pairs(well.members) do count=count+1 end
+        if #records(o)~=count then return false end
     end
     return true
 end
@@ -1081,24 +1076,34 @@ end
 
 -- Move physical originals only. Validate each resulting Deck by its actual
 -- top-to-bottom GUID list before adding another card. Never replay a failure.
-local function buildPair(p,id,list,pos,color,migrating,done)
+local function routeCards(p,id,list,pos,color,migrating)
+    local batch=well
+    local dest={}
     loading=true
     local seen=inventory()
-    for _,o in ipairs(list) do
+    for i,o in ipairs(list) do
         local guid=o.getGUID()
-        attach(p,id,guid,identity(o.getGMNotes()),seen)
+        local up=o.is_face_down==false
+        if migrating then up=migrating.cards[i].up end
+        local k=up and "up" or "down"
+        local lane=up and well or p
+        if not dest[k] then
+            local base=lane[k] and getObjectFromGUID(lane[k])
+            local ref=base or o
+            local a=ref.getPosition()
+            dest[k]={x=a.x,y=a.y-ref.getBoundsNormalized().size.y/2,z=a.z}
+            if migrating and not base then
+                dest[k]={x=pos.x+(up and 5 or 0),y=pos.y,z=pos.z}
+            end
+            if base then base.setLock(true) base.interactable=false end
+        end
+        if migrating or (not up and not claims[guid]) then attach(p,id,guid,identity(o.getGMNotes()),seen) end
+        if up then well.members[guid]=identity(o.getGMNotes()) end
         revealed[guid],stacked[guid],origins[o],drops[guid]=nil,nil,nil,nil
         eraseDisplay(o)
         o.clearContextMenu()
         o.setLock(true)
         o.use_hands,o.interactable=false,false
-    end
-    for _,k in ipairs({"up","down"}) do
-        if p[k] then
-            local o=getObjectFromGUID(p[k])
-            o.setLock(true)
-            o.interactable=false
-        end
     end
     local task=coroutine.create(function()
         if migrating then coroutine.yield() end
@@ -1106,7 +1111,8 @@ local function buildPair(p,id,list,pos,color,migrating,done)
             local o=list[i]
             local k=o.is_face_down and "down" or "up"
             if migrating then assert((k=="up")==migrating.cards[i].up) end
-            local base=p[k] and getObjectFromGUID(p[k])
+            local lane=k=="up" and well or p
+            local base=lane[k] and getObjectFromGUID(lane[k])
             local guid=o.getGUID()
             if base then
                 local before=records(base)
@@ -1118,30 +1124,35 @@ local function buildPair(p,id,list,pos,color,migrating,done)
                 assert(deck and deck.type=="Deck")
                 deck.setLock(true)
                 deck.interactable=false
-                p[k]=deck.getGUID()
+                lane[k]=deck.getGUID()
                 coroutine.yield()
                 local after=records(deck)
-                assert(#after==#before+1 and after[1].guid==guid and fits(p,deck))
+                assert(#after==#before+1 and after[1].guid==guid and fits(lane,deck))
                 for j,m in ipairs(before) do assert(after[j+1].guid==m.guid) end
             else
-                p[k]=guid
+                lane[k]=guid
             end
         end
-        restack(p,pos)
+        for k,a in pairs(dest) do
+            local lane=k=="up" and well or p
+            local o=assert(getObjectFromGUID(lane[k]))
+            o.setPosition({x=a.x,y=a.y+o.getBoundsNormalized().size.y/2,z=a.z})
+            setLane(lane,k,o)
+        end
     end)
     local actor=displayName(color)
     local function step()
-        if arms[id]~=p then return end
+        if well~=batch or (p and arms[id]~=p) then return end
         local ok=coroutine.resume(task)
         joining=nil
         if ok and coroutine.status(task)~="dead" then return Wait.frames(step,3) end
         loading=false
         if not ok then
-            p.failed=true
+            well.failed=true
+            if p then p.failed=true end
             return printToColor("Operación interrumpida. No guardes. Recupera la copia anterior.",color)
         end
         if migrating then printToAll(actor..": Armar el Mazo") end
-        if done then done() end
     end
     step()
 end
@@ -1186,7 +1197,8 @@ end
 
 -- Any ambiguous physical ownership aborts before a group is released.
 local function planReset(p,id,color)
-    assert(p.template and not p.failed and not dealing and not pen)
+    local shared
+    assert(p.template and not p.failed and not dealing and not pen and not well.failed)
     local found,targets,signatures,groupsToRelease={}, {}, {p.family,tostring(p.generation)}, {}
     local hands={}
     for _,seat in ipairs(Player.getAvailableColors()) do
@@ -1207,14 +1219,23 @@ local function planReset(p,id,color)
                 end
             end
             if mine>0 then
-                assert(mine==#list and not o.spawning and not o.held_by_color and not stacked[o.getGUID()])
+                local common=o.getGUID()==well.up
+                assert((mine==#list or common) and not o.spawning and not o.held_by_color and not stacked[o.getGUID()])
                 assert((hands[o] and hands[o]:match("^([^/]+)")==color) or publicTable(o))
+                if common then
+                    assert(not well.failed and not o.is_face_down and publicTable(o) and o.resting and fits(well,o))
+                    shared={}
+                    for i,m in ipairs(list) do shared[i]=m.guid end
+                    parts=shared
+                end
                 local data=o.getData()
                 assert((data.LuaScript or "")=="" and (data.XmlUI or "")=="")
                 assert(not data.AttachedObjects or not next(data.AttachedObjects))
                 for i,m in ipairs(list) do
                     local card=o.type=="Deck" and data.ContainedObjects[i] or data
-                    assert(card.GUID==m.guid and templateCard(card,p.members[m.guid])==p.template[p.slots[m.guid]].number)
+                    if p.members[m.guid] then
+                        assert(card.GUID==m.guid and templateCard(card,p.members[m.guid])==p.template[p.slots[m.guid]].number)
+                    end
                 end
                 local g=owner[o.getGUID()]
                 if g then
@@ -1227,7 +1248,7 @@ local function planReset(p,id,color)
                 local r=o.getRotation()
                 table.insert(signatures,table.concat({o.getGUID(),table.concat(parts,","),hands[o] or "table",
                     g and g.id or "-",g and g.pawn or "-",pos.x,pos.y,pos.z,r.x,r.y,r.z},"/"))
-                table.insert(targets,o)
+                if not common then table.insert(targets,o) end
             end
         end
     end
@@ -1250,7 +1271,7 @@ local function planReset(p,id,color)
     end
     for guid in pairs(p.members) do assert(found[guid]) end
     table.sort(signatures)
-    return {targets=targets,groups=groupsToRelease,signature=p.generation..":"..table.concat(signatures,";")}
+    return {shared=shared,targets=targets,groups=groupsToRelease,signature=p.generation..":"..table.concat(signatures,";")}
 end
 
 local function cleanDeck(p)
@@ -1280,6 +1301,51 @@ local function verifyStage(p,deck)
         slots[m.guid],members[m.guid]=i,spec.face
     end
     return slots,members
+end
+
+-- Remove only confirmed generation GUIDs. A mixed Pozo never becomes a
+-- wholesale destruction target. Check every survivor in original order.
+local function retireFromWell(p,guids,current)
+    local o=assert(getObjectFromGUID(well.up))
+    local function check()
+        assert(current() and publicTable(o) and not o.held_by_color and not o.is_face_down)
+        local list=records(o)
+        assert(#list==#guids)
+        for i,m in ipairs(list) do
+            assert(m.guid==guids[i] and identity(m.gm_notes)==well.members[m.guid])
+        end
+    end
+    check()
+    o.setLock(true)
+    o.interactable=false
+    for i=#guids,1,-1 do
+        local guid=guids[i]
+        if p.members[guid] then
+            check()
+            local card=o
+            if #guids>1 then
+                local pos=o.getPosition()
+                card=assert(o.takeObject({guid=guid,smooth=false,position={x=pos.x,y=pos.y+3,z=pos.z},
+                    rotation={x=0,y=0,z=0}}))
+                card.setLock(true)
+                card.interactable=false
+                if #guids==2 then
+                    o=assert(o.remainder)
+                    well.up=o.getGUID()
+                    o.setLock(true)
+                    o.interactable=false
+                end
+                coroutine.yield()
+            end
+            assert(current() and card.type=="Card" and card.getGUID()==guid and not card.held_by_color)
+            assert(p.members[guid]==identity(card.getGMNotes()))
+            table.remove(guids,i)
+            if #guids>0 then check() else well.up=nil end
+            card.destruct()
+            well.members[guid]=nil
+        end
+    end
+    if #guids>0 then setLane(well,"up",o) end
 end
 
 local function requestReset(id,p,color)
@@ -1323,7 +1389,7 @@ local function requestReset(id,p,color)
             if token.done or arms[id]~=p then return end
             token.done=true
             local released=false
-            local success=pcall(function()
+            local work=coroutine.create(function()
                 deck.interactable=false
                 deck.setLock(true)
                 assert(current() and not p.reset.retiring and not deck.held_by_color)
@@ -1339,25 +1405,36 @@ local function requestReset(id,p,color)
                     o.destruct()
                     released=true
                 end
+                if final.shared then
+                    released=true
+                    retireFromWell(p,final.shared,current)
+                end
+                assert(current())
                 for guid in pairs(p.members) do claims[guid],revealed[guid]=nil,nil end
                 for guid in pairs(members) do claims[guid]=id end
-                p.members,p.slots,p.generation,p.up=members,slots,p.generation+1,nil
+                p.members,p.slots,p.generation=members,slots,p.generation+1
                 setLane(p,"down",deck)
                 p.reset=nil
             end)
-            if not success and not released and deck and not deck.isDestroyed() then
-                local intact,check=pcall(planReset,p,id,color)
-                if not p.reset.retiring or (intact and check.signature==plan.signature) then
-                    if pcall(deck.destruct) then p.reset=nil end
+            local function advance()
+                if arms[id]~=p then return end
+                local success=coroutine.resume(work)
+                if success and coroutine.status(work)~="dead" then return Wait.frames(advance,3) end
+                if not success and not released and deck and not deck.isDestroyed() then
+                    local intact,check=pcall(planReset,p,id,color)
+                    if not p.reset.retiring or (intact and check.signature==plan.signature) then
+                        if pcall(deck.destruct) then p.reset=nil end
+                    end
                 end
+                loading=false
+                questions[id]=nil
+                if not success and p.reset then
+                    return printToColor("Reinicio interrumpido. No guardes. Recupera la copia anterior.",color)
+                end
+                if not success then return refuse() end
+                announceArm(color)
             end
-            loading=false
-            questions[id]=nil
-            if not success and p.reset then
-                return printToColor("Reinicio interrumpido. No guardes. Recupera la copia anterior.",color)
-            end
-            if not success then return refuse() end
-            announceArm(color)
+            advance()
         end
         loading=true
         p.reset={generation=p.generation+1}
@@ -1393,6 +1470,7 @@ local function arm(color)
     local p={members={}}
     local old=stacked[deck.getGUID()]
     if old then
+        if not ready(well) then return stop("Revisa el Pozo.") end
         if old.reveal then return stop("Extrae la carta revelada antes de convertir.") end
         if not stackValid(old) then return stop("Revisa la pila anterior.") end
         local list={}
@@ -1412,7 +1490,7 @@ local function arm(color)
             o.use_grid,o.use_snap_points=m.grid,m.snap
             o.setRotation({x=0,y=0,z=m.up and 0 or 180})
         end
-        return buildPair(p,id,list,{x=old.x,y=old.y-old.step/2,z=old.z},color,old)
+        return routeCards(p,id,list,{x=old.x,y=old.y-old.step/2,z=old.z},color,old)
     end
     if deck.type~="Deck" or not deck.resting or not deck.is_face_down then
         return stop("Selecciona un mazo adoptado boca abajo.")
@@ -1441,94 +1519,26 @@ local function arm(color)
     announceArm(color)
 end
 
--- The upper Mazo (Tomo for the narrator) is the anchor. Never infer
--- ownership from distance. Reserve the entire footprint before moving.
-local function landing(p,ignore)
-    local upper=p.down and getObjectFromGUID(p.down)
-    local lower=p.up and getObjectFromGUID(p.up)
-    local base=upper or lower
-    if lower and upper then
-        local a,b=lower.getPosition(),upper.getPosition()
-        if math.abs(a.x-b.x)<0.2 and math.abs(a.z-b.z)<0.2 and a.y<b.y then base=lower end
-    end
-    local a=base and base.getPosition() or p.home
-    if not a then return end
-    local pos={x=a.x,z=a.z,y=a.y-(base and base.getBoundsNormalized().size.y/2 or 0)}
-    for _,seat in ipairs(Player.getAvailableColors()) do
-        local player=Player[seat]
-        for i=1,player.getHandCount() do
-            local h=player.getHandTransform(i)
-            local d=h.scale and math.sqrt(h.scale.x^2+h.scale.z^2)/2 or 5
-            if math.abs(h.position.x-pos.x)<d+1.2 and math.abs(h.position.z-pos.z)<d+1.8 then return end
-        end
-    end
-    for _,o in ipairs(getObjects()) do
-        if o~=upper and o~=lower and not (ignore and ignore[o]) then
-            local bounds=o.getBounds and o.getBounds()
-            local b=bounds and bounds.center or o.getPosition()
-            local w=bounds and bounds.size.x/2+1.2 or 2.5
-            local d=bounds and bounds.size.z/2+1.8 or 3.5
-            if math.abs(b.x-pos.x)<w and math.abs(b.z-pos.z)<d then return end
-        end
-    end
-    return pos
-end
-
-local function followMazo(color,o,p,id)
-    if not p.up or not color or accountId(color)~=id then return end
-    local guid=o.getGUID()
-    local function check(n)
-        if arms[id]~=p or loading or p.down~=guid or getObjectFromGUID(guid)~=o
-            or accountId(color)~=id or o.held_by_color then return end
-        if not ready(p) then
-            if n>0 then Wait.frames(function() check(n-1) end,3) end
-            return
-        end
-        local pos=landing(p)
-        if pos then restack(p,pos) end
-    end
-    Wait.frames(function() check(50) end,3)
-end
-
+-- One public Pozo. Keep ownership in claims, independent of this container.
 local function cleanTable(color)
-    local actor=accountId(color)
-    if not actor or not Player[color].host or loading or dealing then return end
-    local remaining={}
-    for id in pairs(arms) do remaining[#remaining+1]=id end
-    table.sort(remaining)
-    local function step()
-        if accountId(color)~=actor or not Player[color].host or loading then return end
-        local id=table.remove(remaining)
-        if not id then return end
-        local p=arms[id]
-        if p and ready(p) then
-            local list,ignore,seen={},{},inventory()
-            for _,o in ipairs(getObjects()) do
-                if o.type=="Card" and not o.is_face_down and o.resting and not o.held_by_color
-                    and not o.spawning and not o.getLock() and not linked(o) and publicTable(o) then
-                    local guid=o.getGUID()
-                    if claims[guid]==id and not owner[guid] and not stacked[guid] and not drops[guid]
-                        and not origins[o] and validSlot(p,records(o)[1]) and seen[key(o)]==o then
-                        list[#list+1]=o
-                        ignore[o]=true
-                    end
-                end
-            end
-            if #list>0 then
-                local pos=landing(p,ignore)
-                if pos then
-                    table.sort(list,function(a,b) return p.slots[a.getGUID()]<p.slots[b.getGUID()] end)
-                    return buildPair(p,id,list,pos,color,false,step)
-                end
+    if not Player[color].host or not ready(well) then return end
+    local list,seen={},inventory()
+    for _,o in ipairs(getObjects()) do
+        if o.type=="Card" and not o.is_face_down and o.resting and not o.held_by_color
+            and not o.spawning and not o.getLock() and not linked(o) and publicTable(o) then
+            local guid=o.getGUID()
+            local p=arms[claims[guid]]
+            if not owner[guid] and not stacked[guid] and not drops[guid] and not origins[o]
+                and key(o) and seen[key(o)]==o and (not p or validSlot(p,records(o)[1])) then
+                list[#list+1]=o
             end
         end
-        step()
     end
-    step()
+    if #list>0 then routeCards(nil,nil,list,nil,color,false) end
 end
 
 local function returnNative(p,id,move,color)
-    if not ready(p) or not Player[color].host then return end
+    if not ready(p) or not ready(well) or not Player[color].host then return end
     local list,used={},{}
     if move.single then
         local o=getObjectFromGUID(move.single)
@@ -1548,16 +1558,13 @@ local function returnNative(p,id,move,color)
     local seen=inventory()
     for _,o in ipairs(list) do
         local guid=o.getGUID()
-        if (claims[guid] or accountId(color))~=id or not key(o) or seen[key(o)]~=o then
+        if (o.is_face_down and (p==well or (claims[guid] or accountId(color))~=id))
+            or not key(o) or seen[key(o)]~=o then
             return printToColor("Material ajeno o ambiguo.",color)
         end
     end
-    local ignore={}
-    for _,o in ipairs(list) do ignore[o]=true end
-    local pos=landing(p,ignore)
-    if not pos then return printToColor("Deja espacio junto al Mazo.",color) end
     if move.group then release(move.group) end
-    buildPair(p,id,list,pos,color,false)
+    routeCards(p,id,list,nil,color,false)
 end
 
 dragReturn=function(color,start)
@@ -1682,7 +1689,7 @@ function onPlayerPing(player,position,object)
     local move=pending
     pending=nil
     if move.returning or move.single then
-        local pair,lane,id=linked(object)
+        local pair,_,id=linked(object)
         if pair then return returnNative(pair,id,move,player.color) end
         local p=object and stacked[object.getGUID()]
         if not p or not stackValid(p) then return printToColor("Señala un mazo del Tomo.",player.color) end
@@ -1817,11 +1824,7 @@ end
 function onObjectDrop(color,o)
     local mask=pawnOwner(o)
     if mask then return pointPawn(mask,o,color) end
-    local pair,lane,id=linked(o)
-    if pair then
-        if lane=="down" then followMazo(color,o,pair,id) end
-        return
-    end
+    if linked(o) then return end
     if loading or not color or not Player[color] or (not Player[color].host and not origins[o]) or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
@@ -1935,7 +1938,7 @@ local function restorePiles(saved)
 end
 
 function onSave()
-    return JSON.encode({version=1,arms=arms,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
+    return JSON.encode({version=1,well=well,arms=arms,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
 end
 
 local function validSave(data)
@@ -1963,6 +1966,7 @@ end
 
 function onLoad(saved)
     questions={}
+    well={members={}}
     arms,claims,joining={},{},nil
     groups,owner,pending={},{},nil
     serial=0
@@ -1981,12 +1985,22 @@ function onLoad(saved)
     if not saved or saved=="" then return end
     local ok,data=pcall(JSON.decode,saved)
     if not ok or not validSave(data) then return end
+    if type(data.well)=="table" and type(data.well.members)=="table" then well=data.well end
     if type(data.arms)=="table" then
         for id,p in pairs(data.arms) do
             if type(p)=="table" and type(p.members)=="table" then
                 arms[id]=p
                 for guid in pairs(p.members) do claims[guid]=id end
-                for _,k in ipairs({"up","down"}) do
+                if p.up then
+                    if well.up then well.failed=true
+                    else
+                        well.up=p.up
+                        local old=getObjectFromGUID(p.up)
+                        if old then for _,m in ipairs(records(old)) do well.members[m.guid]=p.members[m.guid] end end
+                    end
+                    p.up=nil
+                end
+                for _,k in ipairs({"down"}) do
                     local o=type(p[k])=="string" and getObjectFromGUID(p[k])
                     if p[k] and (not o or not fits(p,o)) then p[k]=nil end
                 end

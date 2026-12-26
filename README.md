@@ -677,31 +677,29 @@ Do not interact or save during reset. A failed stage leaves the prior generation
 intact. TTS has no atomic batch deletion. An interrupted retirement blocks
 another generation. Reload the last clean save to recover. Keep saves private.
 
-- Draw, pick up, move and shuffle the face-down Deck using TTS controls.
-  Keep the face-up lower lane separate when shuffling. Its cards retain
-  their relative order. Take the upper deck off to access or separate the
-  lower one. Native decks have no scripted temporary reveal or bulk
-  extraction menu. Native drawing does not enforce a hand size.
-- The upper face-down **Mazo** (the narrator's **Tomo**) and lower
-  face-up **Pozo** can be separated. Dropping your Mazo on clear public
-  tabletop brings its own Pozo underneath once both settle. Obstructions
-  can prevent assembly. The Pozo uses native Sticky. Avoid G, cloning,
-  splitting and manual merges between accounts.
-- **Limpiar la Mesa** is host-only. Free, settled, visible registered
-  Ofrendas go to their original owner's Pozo, created if needed. Ambiguous
-  ownership, private zones, hands, active groups, unverified lanes and
-  blocked destinations are skipped. Within a batch the original template
-  order is used for reproducibility. No automatic category is assigned.
+- Each player has an independent face-down **Mazo** (the narrator's
+  **Tomo**). Draw, move and shuffle it with native controls. There is one
+  face-up **Pozo** for the entire table. It stays where placed when a Mazo
+  moves. The first visible deposit establishes its location. A single
+  card represents one remaining entry. Picking up that last card empties
+  the Pozo. No empty object is spawned.
+- **Limpiar la Mesa** is host-only. It gathers free, settled, face-up
+  Ofrendas into the common Pozo. Hands, zones, decks, held cards, locked
+  cards, unverified identities and active groups stay out. No ownership
+  transfer takes place. Batch order follows table enumeration. This is a
+  presentation choice, not a game rule.
 - Host: use **Devolver amarre** on a Material, enter e.g. `!orden 312`
-  for three cards and ping a registered lane with Tab. Alternatively, after
-  specifying the order, hold scripting button 3 over a Material and release
-  it over your own Mazo. Locked groups stay in place until validation. Use **Insertar
-  Ofrenda** for a selected visible single. The host can return registered
-  cards to their matching account, or unassigned cards to their own pair.
-  The face-down Misterio goes above the hidden deck and visible Materiales
-  go above the visible deck in the specified relative order. The pair
-  restacks. A lone card replaces a depleted deck via TTS remainder.
-  No empty proxy is created. Keep the original save for recovery.
+  for three cards and ping the corresponding face-down Mazo with Tab.
+  Alternatively, after specifying the order, hold scripting button 3 over
+  a Material and release it over your Mazo. A mismatched registered
+  Misterio blocks the return. Only the Misterio goes to the Mazo. The
+  visible Materiales go to the top of the shared Pozo in the given relative
+  order. For a selected visible single use **Insertar Ofrenda** and ping
+  the Pozo or a registered Mazo. Hidden identities stay private.
+- Reset removes only the confirmed generation's cards from the Pozo.
+  A mixed container is never destroyed wholesale. GUID and survivor order
+  are checked during extraction. Older experimental saves with multiple
+  private piles require recovery from the earlier clean copy.
 - Legacy locked pile: save a separate backup first. Resolve a pending
   temporary reveal with the old extraction menu. Select only the top and
   choose **Armar el Mazo**. This registers the original slots.
@@ -710,6 +708,6 @@ another generation. Reload the last clean save to recover. Keep saves private.
   member order. If interrupted, stop without saving and reload the backup.
   Old controls apply only to unconverted saves.
 - Physical checks pending: try two seated accounts, native drag, shuffle,
-  deal, hand privacy, insertion order, Sticky and automatic reassembly,
+  deal, hand privacy, insertion order, independent Mazo movement, shared Pozo cleanup and selective reset,
   single-card remainder GUIDs, migration of ink and save/reload. The engine
   can override scripts and saved games are trusted. Use a test copy.
