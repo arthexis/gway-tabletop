@@ -37,8 +37,36 @@ py -3 tabletop.py update-global --save "$save" --to tomo --apply
    the updated copy. If reload is unverified, inspect TTS and the original
    save before retrying. No automatic retry or restore occurs.
 
+If the manual save check stopped, first inspect the selected file and
+keep the previous copy. To observe a deliberate save of the separate local
+copy without requesting Save & Play, use this diagnostic instead of --apply.
+
+```powershell
+py -3 tabletop.py update-global --save "$save" --to tomo --check-save
+```
+
+At NOW, manually save the same local copy in TTS. The command sends only
+editor read requests. It waits up to ten seconds after event 6 for a stable,
+changed modification time. Identical bytes with a new timestamp are fine.
+The title and every saved Lua/XML pair must match exactly between files.
+Editor-only omissions cannot authorize changes on disk. On failure, check
+the timestamp, title or GUID/field diagnostic before any further attempt.
+Never touch timestamps or clear XML to get past a check.
+
 Use `--to poker` for the pinned Poker update. The tool accepts only known
 Poker or Tomo source digests, with CRLF normalized for source identification.
+The editor may omit exactly the last LF of an otherwise byte-identical,
+known Global Lua file. If the editor omits Global UI or sends an empty
+string, only XML 1.0 whitespace and well-formed comments can be absent.
+The dry run identifies these cases. It still stops for elements, CDATA,
+text, entities, malformed comments or any object difference. Never clear
+the XML or force Save & Play. After a successful dry run, use the same
+PowerShell --apply command above and follow the save and confirmation prompts.
+The backup includes both raw editor entries and the exact saved Global.
+The updater sends the original saved XML alongside the new Lua. Subsequent
+editor reads must match their respective preflight and reload snapshots.
+An omitted UI cannot prove byte-for-byte retention by TTS. Keep the original
+save and verify the XML in a separate updated save before replacing it.
 It rejects customized Lua, pending differences in scripts or XML, active
 Poker saves, and Tomo-to-Poker conversion. It checks the saved
 [top-level objects](https://kb.tabletopsimulator.com/custom-content/save-file-format/)
@@ -83,7 +111,11 @@ remains available as an alternative.
 The [community CardID mapping](https://steamcommunity.com/app/286160/discussions/0/3763356482606132089/)
 is provisional. Passing automated tests verifies a complete permutation, not
 the artwork rendered by your TTS build. With controls disabled and no hand
-in progress, turn one loose managed card face up outside zones and select it.
+in progress, turn one loose card from the managed copy face up outside all zones.
+Let it settle. As host, drag a selection box from empty table space around
+only that card and release. Hovering or holding it does not select it.
+Keep the selection while opening chat. Only the host receives the result
+or the first blocking reason.
 Type `!face` for the expected rank, suit and engine CardID. Check all faces
 before relying on automatic scoring. Start with KC (0), KD (5), 3C (21),
 AS (38) and 8H (41). If a face differs, record the visible face, reported
@@ -634,36 +666,63 @@ they belong to a valid Amarre. Its cards are Materiales, including exactly
 one hidden Material (Misterio). Contact alone never creates an Amarre.
 Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
 
-In a separate save, box-select the adopted face-down deck, then use the
-table menu **Preparar mazo del Tomo**. Leave the area to its right clear.
-Wait for completion before saving or interacting. The script takes the
-original cards in index order, including the last [remainder](https://api.tabletopsimulator.com/object/#takeobject),
-and locks them as a physical stack. It never spawns a duplicate. This is
-a custom pile. Use its top card menu for draws, reveals and shuffles.
-Native deal, deck search and drag-to-merge are outside this mode.
+In a **separate saved copy**, sit at a player color and box-select one
+resting, face-down, adopted standard deck. In the table menu choose **Armar
+el Mazo**. This initial Suerte registers the existing Deck in place. The first use binds
+verified native CardIDs and original card slots to a seated Steam account.
+Keep a clean save. Unverifiable templates and identities are rejected.
 
-- **Draw Hand** is available to the seated player invoking it. Count cards
-  across that player's hands and [deal](https://api.tabletopsimulator.com/object/#deal)
-  one at a time to the first hand zone until five. A visible top, including
-  a temporary reveal, stops the draw without skipping it. Wait for each
-  delivery to finish before saving. Other operations require the host.
-- **Revelar carta superior** turns the actual top card over temporarily.
-  **Extraer superior** and **Extraer fondo** preserve the drawn orientation.
-- **Barajar** clears a temporary reveal, shuffles the face-down cards and
-  places permanent face-up inserts at the bottom. Pending a rule for ties,
-  these retain their pre-shuffle relative order. Buried cards show backs
-  until exposed. **Extraer cartas boca arriba** separates all visible
-  entries including the temporary reveal in original order to the right,
-  as one loose card or a face-up Tomo pile. Clear that area between draws.
-- For one selected Ofrenda use **Insertar Ofrenda**, then ping the target
-  pile with Tab. For an Amarre use **Devolver amarre** on a Material.
-  Number the displayed list from 1. Type `!orden 231` for Material 2 on
-  top, then 3, then 1. Supply every index exactly once, then ping the target
-  pile. The Amarre dissolves on success. This explicit gesture replaces
-  dragging locked cards. Insertion covers any temporary reveal.
-- Test on Windows before relying on collision, Tab targeting, button
-  bindings, shuffle hotkeys, ink and save/reload behavior. Use the menu
-  if the native shuffle key is unavailable on the locked top card.
+**Repeat Armar el Mazo** without selecting a replacement. Type REINICIAR in
+the private dialog to retire the registered generation, including the original
+adopted cards on the first reset, and create a clean face-down native Deck.
+Blank input cancels. Leave space five units left or right of the original
+position. The template and stroke keys survive. Physical GUIDs are replaced.
+Each slot is distinct, including identical faces and the two Joker identities.
+The template contains native CardIDs and logical identities only. A reset
+never copies scripts, arbitrary assets or live card artwork.
+
+The script checks the account, current generation, card order, poses, zones,
+group ownership, hand and stroke revisions before staging and before retirement.
+It refuses mixed groups, foreign hands, missing cards, unknown additions and
+older registrations without a verified template. Resolve these safely first.
+Do not interact or save during reset. A failed stage leaves the prior generation
+intact. TTS has no atomic batch deletion. An interrupted retirement blocks
+another generation. Reload the last clean save to recover. Keep saves private.
+
+- Each player has an independent face-down **Mazo** (the narrator's
+  **Tomo**). Draw, move and shuffle it with native controls. There is one
+  face-up **Pozo** for the entire table. It stays where placed when a Mazo
+  moves. The first visible deposit establishes its location. A single
+  card represents one remaining entry. Picking up that last card empties
+  the Pozo. No empty object is spawned.
+- **Limpiar la Mesa** is host-only. It gathers free, settled, face-up
+  Ofrendas into the common Pozo. Hands, zones, decks, held cards, locked
+  cards, unverified identities and active groups stay out. No ownership
+  transfer takes place. Batch order follows table enumeration. This is a
+  presentation choice, not a game rule.
+- Host: use **Devolver amarre** on a Material, enter e.g. `!orden 312`
+  for three cards and ping the corresponding face-down Mazo with Tab.
+  Alternatively, after specifying the order, hold scripting button 3 over
+  a Material and release it over your Mazo. A mismatched registered
+  Misterio blocks the return. Only the Misterio goes to the Mazo. The
+  visible Materiales go to the top of the shared Pozo in the given relative
+  order. For a selected visible single use **Insertar Ofrenda** and ping
+  the Pozo or a registered Mazo. Hidden identities stay private.
+- Reset removes only the confirmed generation's cards from the Pozo.
+  A mixed container is never destroyed wholesale. GUID and survivor order
+  are checked during extraction. Older experimental saves with multiple
+  private piles require recovery from the earlier clean copy.
+- Legacy locked pile: save a separate backup first. Resolve a pending
+  temporary reveal with the old extraction menu. Select only the top and
+  choose **Armar el Mazo**. This registers the original slots.
+  Keep the area clear and wait for the announcement before saving or
+  interacting. Conversion reuses originals with putObject and checks actual
+  member order. If interrupted, stop without saving and reload the backup.
+  Old controls apply only to unconverted saves.
+- Physical checks pending: try two seated accounts, native drag, shuffle,
+  deal, hand privacy, insertion order, independent Mazo movement, shared Pozo cleanup and selective reset,
+  single-card remainder GUIDs, migration of ink and save/reload. The engine
+  can override scripts and saved games are trusted. Use a test copy.
 
 ### Tomo notebook and private reading
 
@@ -688,8 +747,7 @@ removed or copied. Avoid writing secrets in the color-bound notebook.
 The entry describes the repeatable native workflow in #18, private reset
 confirmation and stroke retention. One face-up Pozo is shared by the
 whole table. Player Mazos remain independent. Reset retires only the
-confirmed owner's cards from the Pozo. Limpiar la Mesa is a rule only. The
-associated gameplay implementation is on #18 and requires integration.
+confirmed owner's cards from the Pozo. Limpiar la Mesa is a rule only.
 Other entries start locked. Retire the old palanca key so earlier grants cannot unlock a different action. A seated host chooses **Administrar Tomo** and
 enters a SteamID64, a space and a signed key, for example
 `76561198000000001 +mano` or `76561198000000001 -mano`.
@@ -704,6 +762,6 @@ No automatic progression, chat announcements or remote grant interface.
 | Suertes | armar (initial), jalar, suerte, ejemplo |
 
 The ordered Lua registry supplies the text, action labels and optional
-availability predicates. The mazo entry also requires a prepared pile.
+availability predicates. The mazo entry requires a legacy pile or registered native Mazo.
 The Suertes example grants no game action. Verify menu visibility, private
 dialogs, seat swaps and reload in a separate physical TTS save before use.

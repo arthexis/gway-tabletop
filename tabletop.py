@@ -19,17 +19,16 @@ ROOT = Path(__file__).resolve().parent
 LIMIT = 16 * 1024 * 1024
 # Source-only pins. Updating a release requires review of this manifest.
 TARGETS = {
-    "poker": ("2e964b55955f93748b560efe361c86bd7b2c8a8b", "lua/Global.lua",
-              "2eca5bc94a80f2ba512a2296f79ddf10568716139e752e6b93729e1609c8c83e"),
-    "tomo": ("d41c8c3d12360428bcbf89fa6fb1f990a2df2b9a", "lua/Tomo.lua",
-             "0bbce4c9391dd12ccbf5710dea010445ba726279167f1f34fa3e8961ef7b8ff8"),
+    "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
+              "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
+    "tomo": ("b2b92a7357f47d13f47506ff84b7179e4b1bbe25", "lua/Tomo.lua",
+             "f3197de40c24de1aea5c706112abfb9760b848df5c125f75b2cca0617ddc4bb7"),
 }
 # Only known Poker sources can migrate to Tomo. Never discard a Tomo state.
 SOURCES = {
-    "75d2ec53f59dcd2691b4d8a05e230d9e3b7a958160d25b7b104b5654e0428d26": "tomo",  # 48d4d08
-    "368bc230aad81b36e8198c8d4334cbf9228c9131a501b423dda0384f13c34518": "tomo",  # 7d08856
-    "5b582ba33a11db89869ee1e20b697460754d79d0b2d03037e8ca8d7fd181b54b": "tomo",  # 8ce95a3
-    "82ed26c4d6b742be7e9b0c653e43ce9ac246b32c5a861d1d63a658d692a43736": "tomo",  # 2b9ee94
+    "c9f01f62fd0f90703f9c3738e306f03a48e464d1b14f314330bd2991d372ca11": "tomo",  # 1b4ee38
+    "b9d5bd820cae0c0eacc17afec8d6ee00e512c7a59e2b59c47d5fa4b54c40bda5": "tomo",  # 29331a6
+    "2f9f5bdc9fa1f844b5f1cbe1fd057cc636fa0d8d0fca5321cdf1e81222ab23ab": "tomo",  # f0b211c
     "5dddc9a52fead504699a21f17c944b0ce7df5c9a08e4f1b4b78562890a74724e": "tomo",  # 7ca6ada
     "8452faab18308b6cde41e3e826f3fd5c6354ccca9960ba1b0befe0fe46f36006": "tomo",  # 60db8b0
     "671d24e8a642e62c2a9a201f8ea3d212840742bb292385a6705c4b690583fb82": "tomo",  # 24b6b26
@@ -40,7 +39,7 @@ SOURCES = {
     "4fa96f945ee40add35a4428b89345261c02bd347a76ce16c551907e046fc1087": "poker",  # b592ac5
     "be7012f4113c78ec63259f11cd98b0d49866679005cd5e85bfff977d50938180": "tomo",  # d96b4d9
     "0696619e4979b7f43d9a14482bf5925eed22f3d3635be0b30091167083631a37": "tomo",  # c4a86e5
-    "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec": "poker",  # diagnostic builds accepted as input only
+    "2eca5bc94a80f2ba512a2296f79ddf10568716139e752e6b93729e1609c8c83e": "poker",  # 2e964b5
     **{values[2]: mode for mode, values in TARGETS.items()},
 }
 
@@ -183,16 +182,118 @@ def exchange(server, replacement=None):
     return frame.get("scriptStates")
 
 
-def backup(name, fingerprint, items, mode):
+def backup(name, fingerprint, items, mode, saved_global):
     folder = Path.home() / ".gway-tabletop" / "backups"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.NamedTemporaryFile("w", dir=folder, prefix="global-", suffix=".json",
                                      encoding="utf-8", delete=False) as f:
         json.dump(dict(table=name, save_sha256=fingerprint, scriptStates=items,
+                       savedGlobal=dict(script=saved_global[0], ui=saved_global[1]),
                        target=TARGETS[mode]), f, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())
     print("Private script backup", f.name)
+
+
+def inert_ui(xml):
+    """Recognize only XML 1.0 S and Comment tokens. Never expand entities."""
+    if re.search(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", xml):
+        return False
+    pos = 0
+    while pos < len(xml):
+        if xml[pos] in " \t\r\n":
+            pos += 1
+            continue
+        if not xml.startswith("<!--", pos):
+            return False
+        # The first double hyphen must close this comment. This also
+        # rejects a nested opener, a trailing hyphen and a missing end.
+        end = xml.find("--", pos + 4)
+        if end < 0 or not xml.startswith("-->", end):
+            return False
+        pos = end + 3
+    return True
+
+
+def check_snapshot(items, expected, reason):
+    """Check reviewed Global Lua and saved XML against the editor projection.
+
+    The expected Global has already passed the source or target digest check.
+    Return the raw snapshot so subsequent reads must match it exactly.
+    """
+    live = states(items)
+    for guid in sorted(live.keys() | expected.keys()):
+        if guid not in live or guid not in expected:
+            side = "save" if guid in expected else "editor"
+            raise Stop(f"{reason} GUID {guid} only in {side}.")
+        for i, field in enumerate(("Lua", "XML")):
+            a, b = expected[guid][i], live[guid][i]
+            if a == b:
+                continue
+            if (guid == "-1" and i == 0 and a == b + "\n"
+                    and digest(a.encode()) in SOURCES):
+                print("Global Lua: editor omitted the reviewed final LF.")
+                continue
+            if guid == "-1" and i == 1 and not b and inert_ui(a):
+                print("Global UI: editor omitted only XML whitespace/comments. Preserving saved XML.")
+                continue
+            kind = "content"
+            if i == 1 and not b:
+                obj = next(item for item in items if item["guid"] == guid)
+                kind = "editor ui empty" if "ui" in obj else "editor ui absent"
+            elif a.replace("\r\n", "\n") == b.replace("\r\n", "\n"):
+                kind = "line endings"
+            raise Stop(f"{reason} GUID {guid} {field} ({kind}), "
+                       f"expected {digest(a.encode())[:12]}, editor {digest(b.encode())[:12]}.")
+    return live
+
+
+def confirmed_save(path, initial):
+    """Message 6 alone cannot identify a slot. Require a stable changed mtime."""
+    name, fingerprint, original, stamp = initial
+    stable = False
+    previous = None
+    for _ in range(100):
+        try:
+            info = path.stat()
+            current = (info.st_mtime_ns, info.st_size)
+        except (FileNotFoundError, PermissionError):
+            current = None  # replacement still in progress
+        if current and current[0] != stamp and current == previous:
+            stable = True
+            break
+        previous = current
+        time.sleep(0.1)
+    latest = saved(path)
+    failures = []
+    if latest[3] == stamp:
+        same = latest[1] == fingerprint
+        failures.append(f"unchanged mtime (bytes {'same' if same else 'changed'})")
+    elif not stable or (latest[3], path.stat().st_size) != current:
+        failures.append("unstable file")
+    if latest[0] != name:
+        failures.append("SaveName changed")
+    # Compare the two JSON saves exactly. Editor omissions are not proof
+    # that a change on disk is safe to discard.
+    for guid in sorted(original.keys() | latest[2].keys()):
+        if guid not in original or guid not in latest[2]:
+            failures.append(f"GUID {guid} {'added' if guid in latest[2] else 'removed'}")
+            break
+        for field, a, b in zip(("Lua", "XML"), original[guid], latest[2][guid]):
+            if a == b:
+                continue
+            kind = "content"
+            if field == "Lua" and a == b + "\n":
+                kind = "lost final LF"
+            elif field == "XML" and not b and inert_ui(a):
+                kind = "lost comments/whitespace"
+            elif a.replace("\r\n", "\n") == b.replace("\r\n", "\n"):
+                kind = "line endings"
+            failures.append(f"GUID {guid} {field} {kind} {digest(a.encode())[:12]} -> {digest(b.encode())[:12]}")
+        if len(failures) >= 4:
+            break
+    require(not failures, "Save event received. " + ", ".join(failures))
+    return latest
 
 
 def update(args):
@@ -211,38 +312,35 @@ def update(args):
     require(SOURCES[current] == "poker" or args.to == "tomo", "Cannot discard Tomo state.")
     with listen() as server:
         items = exchange(server)
-        require(states(items) == original, "Loaded scripts/XML differ from the selected save.")
+        baseline = check_snapshot(items, original, "Loaded scripts/XML differ from the selected save.")
         if current == expected:
             print("Already current. No reload.")
             return
-        if not args.apply:
+        if not args.apply and not args.check_save:
             print("Dry run only. No backup, update or reload.")
             return
-        require(sys.stdin.isatty(), "Apply requires a local interactive terminal.")
+        require(sys.stdin.isatty(), "Manual save requires a local interactive terminal.")
         print("Save & Play discards unsaved changes. Close editors and stop play.")
         print("Save the current table over the selected local copy NOW (120 s).", flush=True)
         require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
-        for _ in range(40):
-            if path.stat().st_mtime_ns != stamp:
-                break
-            time.sleep(0.1)
-        latest = saved(path)
-        require(latest[3] != stamp and latest[0] == name and latest[2] == original,
-                "Wrong save, pending edits or unchanged file.")
+        latest = confirmed_save(path, (name, fingerprint, original, stamp))
         items = exchange(server)
-        require(states(items) == original, "Table changed during save.")
-        backup(name, latest[1], items, args.to)
+        require(states(items) == baseline, "Table changed during save.")
+        if args.check_save:
+            print("Manual save verified. No backup, update or reload.")
+            return
+        backup(name, latest[1], items, args.to, original["-1"])
         phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
         print("Confirm the same table, no pending edits and permission for Save & Play.")
         require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
-        require(saved(path) == latest and states(exchange(server)) == original,
+        require(saved(path) == latest and states(exchange(server)) == baseline,
                 "Table or scripts changed during confirmation.")
         updated = {**original, "-1": (target, ui)}
         replacement = dict(name="Global", guid="-1", script=target, ui=ui)
         try:
-            require(states(exchange(server, replacement)) == updated,
-                    "Reload callback did not match the reviewed scripts/XML.")
-            require(states(exchange(server)) == updated, "Global readback mismatch.")
+            callback = check_snapshot(exchange(server, replacement), updated,
+                                      "Reload callback did not match the reviewed scripts/XML.")
+            require(states(exchange(server)) == callback, "Global readback mismatch.")
             quiet(server, 1)
         except (Stop, OSError, KeyboardInterrupt) as exc:
             raise Stop(f"Reload unverified. Inspect TTS before retrying. {exc}") from None
@@ -257,6 +355,7 @@ def main(argv=None):
     parser.add_argument("--save", type=Path, required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dry-run", action="store_true")
+    group.add_argument("--check-save", action="store_true", help="Observe a manual save without reloading")
     group.add_argument("--apply", action="store_true")
     try:
         update(parser.parse_args(argv))
