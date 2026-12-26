@@ -439,20 +439,32 @@ Use a dedicated copy of the adopted save with no active hand or bridge. Keep
 the original. Replace Global in the copy with [Tomo.lua](lua/Tomo.lua) and
 use Save & Play. This standalone mode has no Poker, Masters or MCP handler.
 
-1. Place 2–5 loose managed cards flat outside zones, exactly one face down.
-   Make a connected chain of touching edges or overlaps. Use a common heading
-   with optional quarter turns (+90°). The contact test uses rotated collider
-   rectangles, height and a 0.02 unit tolerance at creation.
-2. Drag a box from empty space around those cards. As host, right-click the
-   table and choose **Nuevo Amarre**. Check the private chat for Poder.
-3. Right-click a member for **Consultar Poder**, **Cruzar carta** (+90° once,
+1. Place 1–4 loose face-up Ofrendas in a connected chain outside zones.
+   Use a common heading with optional quarter turns (+90°). The contact
+   test uses rotated collider rectangles, height and a 0.02 unit tolerance.
+2. As host, drop one face-down card touching or overlapping the chain.
+   When it settles, an Amarre forms automatically without selection.
+   Only the dropped card turns face up as an Ofrenda if it cannot form
+   an Amarre on the public table. Hands, zones, piles and cards being
+   manipulated are excluded. Check private chat for Poder.
+3. Right-click a Material for **Consultar Poder**, **Cruzar carta** (+90° once,
    leave one aligned), **Alinear amarre** (all at once) or **Mover amarre**.
    For a move, ping empty table space with Tab at the destination of that
    member. Leave room for the entire group outside zones. Cancel with
    `!cancelar`. This translates locked cards together without pickup or snapping.
-4. **Desarmar amarre** releases the cards and restores grid, snap and hand
-   settings. Use before changing membership or flipping. Recheck after reload.
-   Invalid manual changes block actions until corrected or released.
+4. On the face-down Material use **Revelar Misterio** to dissolve the
+   Amarre into visible Ofrendas or **Devolver Misterio a la mano** to send
+   only that Material face down to the host's first hand zone. The others
+   remain visible Ofrendas. Check your hand-zone settings before play.
+   Revealed Ofrendas and visible Materiales cannot flip back or enter hands.
+   They can return to a Tomo pile through the explicit return actions.
+
+The script blocks ordinary player flip actions and rotation requests, turns
+off hand capture for revealed cards, and reconciles native turns and zone
+entry against the last public position. This relies on TTS events. It cannot
+prevent a host editing a save, running other scripts or overriding physics.
+It never pulls a private card onto the table without a public return point.
+Use **Liberar Amarre inválido** only for recovery after a manual disruption.
 
 ♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
 and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,

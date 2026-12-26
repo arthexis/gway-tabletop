@@ -22,6 +22,8 @@ local function card(id,x,down)
     local o={type="Card",resting=true,is_face_down=down or false,p={x=x,y=1,z=0},
         r={x=0,y=0,z=down and 180 or 0},use_grid=true,use_snap_points=true,use_hands=true,
         menu={},zones={},id=id}
+    function o.isDestroyed() return false end
+    function o.flip() o.is_face_down=not o.is_face_down o.r.z=o.is_face_down and 180 or 0 end
     function o.getGMNotes() return "gway:poker:"..o.id end
     function o.getGUID() return guid end
     function o.getZones() return o.zones end
@@ -29,7 +31,7 @@ local function card(id,x,down)
     function o.getPosition() return o.p end
     function o.getRotation() return o.r end
     function o.setPosition(p) o.p=p end
-    function o.setRotation(r) o.r=r end
+    function o.setRotation(r) o.r=r o.is_face_down=(r.z==180) end
     function o.getLock() return o.locked end
     function o.setLock(v) o.locked=v end
     function o.clearContextMenu() o.menu={} end
@@ -40,11 +42,20 @@ end
 dofile("lua/Tomo.lua")
 onLoad("")
 local a,b,c,d,e,f=card("AS",0),card("KD",2,true),card("AD",4),card("10C",6),card("QH",8),card("JOKER_RED",10)
+local queue={}
+Wait={frames=function(fn) table.insert(queue,fn) end}
+local function drain() while #queue>0 do table.remove(queue,1)() end end
 local function create(list)
     msg=nil
-    selected=list
-    menu["Nuevo Amarre"]("White")
-    return assert(msg)
+    local old=scene
+    scene=list
+    -- Isolated scenario, with a fresh unexposed card in place of the previous one.
+    if not b.locked then onLoad("") end
+    b.r.z,b.is_face_down=180,true
+    onObjectDrop("White",b)
+    drain()
+    scene=old
+    return msg or ""
 end
 local function act(o,label,color)
     msg=nil
@@ -52,26 +63,32 @@ local function act(o,label,color)
     return msg
 end
 local function check(o) return act(o,"Consultar Poder") end
-assert(create({a}):find("2 a 5"))
-assert(create({a,b,c,d,e,f}):find("2 a 5"))
-assert(create({a,c}):find("exactamente"))
-assert(create({a,b,d}):find("conectado"))
+onObjectDrop("White",a)
+drain()
+assert(not a.locked and not b.locked)
+create({a,b,c,d,e,f})
+assert(not b.is_face_down and not a.locked and not f.locked)
 c.is_face_down,c.r.z=true,180
-assert(create({b,c}):find("exactamente"))
+create({b,c})
+assert(not b.is_face_down and c.is_face_down)
 c.is_face_down,c.r.z=false,0
 b.p.y=2
-assert(create({a,b}):find("conectado"))
+create({a,b})
+assert(not b.is_face_down and not a.locked)
 b.p.y=1
-a.zones={{}}
-assert(create({a,b}):find("zonas"))
-a.zones={}
+b.zones={{}}
+create({a,b})
+assert(b.is_face_down and not a.locked)
+b.zones={}
 hand={b}
-assert(create({a,b}):find("zonas"))
+create({a,b})
+assert(b.is_face_down and not a.locked)
 hand={}
-menu["Nuevo Amarre"]("Blue")
+onObjectDrop("Blue",b)
+drain()
 assert(not a.locked)
 a.r.y=90
-assert(create({a,b})=="Poder: 1 | AD (As de Daga), Misterio")
+assert(create({a,b})=="Amarre · Materiales 2 · Poder: 1 | Misterio, AD (As de Daga)")
 assert(not tryObjectEnterContainer(a,b) and not tryObjectRotate(a))
 assert(not act(a,"Consultar Poder","Blue"))
 assert(act(b,"Cruzar carta"):find("alineada"))
@@ -80,9 +97,9 @@ act(b,"Cruzar carta")
 assert(b.r.y==90 and b.r.z==180 and b.is_face_down)
 assert(act(b,"Cruzar carta"):find("Ya"))
 assert(act(a,"Cruzar carta"):find("alineada"))
-assert(create({a,b}):find("libres"))
-act(a,"Desarmar amarre")
-assert(not a.getLock() and a.use_grid and b.use_snap_points and b.use_hands)
+assert(create({a,b})=="")
+act(b,"Revelar Misterio")
+assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands and not b.is_face_down)
 local result=create({e,d,c,b,a})
 assert(result:find("Poder: 24 ") and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
 assert(not result:find("KD") and not result:find("KV"))
@@ -97,7 +114,7 @@ assert(b.r.y==90 and b.r.z==180 and not b.use_grid and not b.use_snap_points)
 local saved=onSave()
 assert(#saved.groups==1 and #saved.groups[1].items==5)
 onLoad(saved)
-assert(check(c)==result)
+assert(check(c)==result:match("(Poder: .*)"))
 act(b,"Alinear amarre")
 for _,o in ipairs({a,b,c,d,e}) do assert(o.r.y==0 and o.p.z==10) end
 assert(b.r.z==180 and a.p.x==6 and e.p.x==14)
@@ -113,14 +130,14 @@ d.r.y=0
 f.id="AS"
 assert(check(b):find("duplicada"))
 f.id="JOKER_RED"
-act(b,"Desarmar amarre")
+act(b,"Revelar Misterio")
 f.p.x,f.p.z=8,12
-assert(create({b,f})=="Poder: 0 | Misterio, Joker")
-act(f,"Desarmar amarre")
+assert(create({b,f})=="Amarre · Materiales 2 · Poder: 0 | Misterio, Joker")
+act(b,"Revelar Misterio")
 for _,v in ipairs({{"2H",2},{"JC",11},{"KS",13}}) do
     f.id=v[1]
     assert(create({b,f}):find("Poder: "..v[2].." "))
-    act(f,"Desarmar amarre")
+    act(b,"Revelar Misterio")
 end
 saved.groups[1].items[2].guid=saved.groups[1].items[1].guid
 onLoad(saved)
@@ -146,9 +163,11 @@ onLoad(onSave())
 assert(#a.lines==1 and a.lines[1].points[2].x==0.3)
 onObjectPickUp("White",a)
 a.is_face_down=true
+hand={a}
 onScriptingButtonDown(1,"White")
 for i=1,15 do onUpdate() end
 assert(#a.lines==0)
+hand={}
 a.is_face_down=false
 for i=1,15 do onUpdate() end
 assert(#a.lines==1)
@@ -160,6 +179,8 @@ local function status()
     menu["Estado del Tomo"]("White")
     return msg
 end
+onLoad("")
+b.r.z,b.is_face_down=180,true
 a.p.x,a.r.y=6,0
 a.is_face_down=false
 assert(status():find("Ofrenda · AD") and not status():find("KV"))
@@ -172,9 +193,8 @@ a.p.x=6
 hand={c}
 assert(not status():find("AV %("))
 hand={}
-local queue={}
-Wait={frames=function(fn) table.insert(queue,fn) end}
 local deck={type="Deck",is_face_down=true,resting=true,ids={"2S","3S","4S"}}
+function deck.getGUID() return "d00000" end
 function deck.getPosition() return {x=-20,y=1,z=0} end
 function deck.getBoundsNormalized() return {size={y=0.15}} end
 function deck.getQuantity() return #deck.ids end
@@ -214,7 +234,7 @@ onChat("!orden 11",Player.White)
 signal(at(1))
 assert(#pile().cards==3 and a.menu["Consultar Poder"])
 act(a,"Devolver amarre")
-onChat("!orden 21",Player.White)
+onChat("!orden 12",Player.White)
 signal(at(1))
 assert(at(1)==b and at(1,2)==a and not a.menu["Consultar Poder"])
 assert(#pile().cards==5 and not pile().cards[1].up and pile().cards[2].up)
@@ -253,3 +273,68 @@ assert(#onSave().piles==2 and at(2)==one and at(2,2)==c and at(2,3)==a and #scen
 act(at(1),"Extraer superior")
 assert(two.r.z==180 and not two.locked and at(1)==three)
 print("Tomo piles and offerings passed")
+
+-- Natural gesture on the complete table, without selection or a menu.
+local v=card("6C",90)
+local w=card("7H",92)
+local mystery=card("8D",94,true)
+selected={}
+onObjectDrop("White",v)
+onObjectDrop("White",w)
+drain()
+assert(not v.locked and not w.locked)
+mystery.resting=false
+onObjectDrop("White",mystery)
+table.remove(queue,1)()
+assert(mystery.is_face_down and not mystery.locked)
+mystery.resting=true
+drain()
+assert(v.locked and w.locked and mystery.is_face_down and check(w):find("Poder: 13 "))
+local extra=card("9H",96,true)
+onObjectDrop("White",extra)
+drain()
+assert(not extra.is_face_down and not extra.locked and mystery.is_face_down and w.locked)
+extra=card("9C",150,true)
+onObjectDrop("White",extra)
+onObjectPickUp("White",extra)
+drain()
+assert(extra.is_face_down)
+onObjectDrop("White",extra)
+drain()
+assert(not extra.is_face_down and status():find("Ofrenda · 9H"))
+print("Natural drop passed")
+
+Player.Action={FlipOver=1,Randomize=2,Select=3,FlipIncrementalLeft=4,FlipIncrementalRight=5}
+assert(not onPlayerAction(Player.White,1,{v}))
+assert(not tryObjectRotate(v,0,180,"White",0,0))
+assert(not v.menu["Devolver Misterio a la mano"])
+function Player.White.getHandCount() return 1 end
+function Player.White.getHandTransform() return {position={x=-70,y=1,z=0}} end
+act(mystery,"Devolver Misterio a la mano")
+hand={mystery}
+assert(mystery.p.x==-70 and mystery.is_face_down and mystery.use_hands)
+assert(not v.locked and not w.locked and not v.use_hands and not w.use_hands)
+assert(not status():find("8V") and not status():find("Materiales"))
+onLoad(onSave())
+assert(mystery.is_face_down and mystery.p.x==-70 and not tryObjectRotate(v,0,180,"White",0,0))
+v.p.x=-70
+hand={mystery,v}
+onObjectEnterZone({},v)
+drain()
+assert(v.p.x==90 and not v.use_hands and mystery.p.x==-70)
+hand={}
+v.flip()
+onObjectRotate(v)
+drain()
+assert(not v.is_face_down)
+mystery.p.x=88
+onObjectDrop("White",mystery)
+drain()
+assert(mystery.locked and v.locked)
+assert(not onPlayerAction(Player.White,1,{mystery}))
+assert(not mystery.is_face_down and not mystery.locked and not v.locked and not w.locked)
+assert(not mystery.use_hands and not tryObjectRotate(mystery,0,180,"White",0,0))
+local other=card("unmanaged",200)
+assert(tryObjectRotate(other,0,180,"White",0,0))
+assert(onPlayerAction(Player.White,1,{other}))
+print("Tomo reveal and hand guards passed")
