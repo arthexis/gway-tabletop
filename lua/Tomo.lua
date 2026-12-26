@@ -188,6 +188,7 @@ local entries={
     {3,"apuntar","Apuntar","Suelta el peón de tu Máscara sobre una Ofrenda visible u otro Amarre. Devuélvelo al origen para dejar de apuntar."},
     {3,"cruzar","Cruzar","En el menú del Material, gíralo 90°. Debe quedar al menos uno alineado."},
     {3,"alinear","Alinear","En el menú de un Material, alinea todo el Amarre y elimina las polaridades."},
+    {4,"armar","Armar el Mazo","Suerte inicial. Una vez por partida, selecciona tu mazo nativo adoptado boca abajo y elige Armar el Mazo en la mesa. El mazo queda vinculado a tu cuenta. Las cartas visibles que regresen formarán el mazo inferior.",nil,true},
     {4,"suerte","Suerte","Acción compleja que mueve varias cartas. Sus condiciones, gesto y efecto se definen para cada caso."},
     {4,"ejemplo","Ejemplo ilustrativo sin efecto de juego","Imagina desplazar varias cartas con un solo gesto. Este ejemplo no habilita ninguna acción."}
 }
@@ -223,7 +224,7 @@ local function restoreGrants(saved)
     for id,flags in pairs(saved) do
         if validAccount(id) and type(flags)=="table" then
             for key,on in pairs(flags) do
-                if on==true and byId[key] then
+                if on==true and byId[key] and not byId[key][6] then
                     grants[id]=grants[id] or {}
                     grants[id][key]=true
                 end
@@ -237,7 +238,7 @@ local function readPage(color,page)
     if not id then return end
     local lines={pages[page]}
     for _,e in ipairs(entries) do
-        if e[1]==page and grants[id] and grants[id][e[2]] and (not e[5] or e[5]()) then
+        if e[1]==page and (e[6] or (grants[id] and grants[id][e[2]])) and (not e[5] or e[5]()) then
             table.insert(lines,e[3].." — "..e[4])
         end
     end
@@ -251,7 +252,7 @@ local function managePages(color)
     Player[color].showInputDialog("SteamID64 y +clave o -clave","",function(value,caller)
         if caller~=color or account(color)~=host or not Player[color].host or type(value)~="string" then return end
         local id,sign,key=value:match("^(%d+)%s+([+-])([a-z]+)$")
-        if not validAccount(id) or not byId[key] then
+        if not validAccount(id) or not byId[key] or byId[key][6] then
             return Player[color].showInfoDialog("Identidad o clave no válida.")
         end
         grants[id]=grants[id] or {}

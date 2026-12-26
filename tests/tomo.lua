@@ -925,15 +925,22 @@ do
     for _,pair in ipairs({{"Glosario","palos","Daga"},{"Reglas","suma","42 menos"},
         {"Pases","mano","Hacer una Ofrenda"},{"Suertes","ejemplo","Ejemplo ilustrativo"}}) do
         local title,key,needle=table.unpack(pair)
-        assert(read("White",title,"Sin entradas"))
+        assert(not read("White",title,needle))
         grant(alice,"+"..key)
         grant(alice,"+"..key)
         assert(read("White",title,needle))
         assert(select(2,views.White:gsub(needle,""))==1)
-        assert(read("Blue",title,"Sin entradas"))
+        assert(not read("Blue",title,needle))
         grant(alice,"-"..key)
-        assert(read("White",title,"Sin entradas"))
+        assert(not read("White",title,needle))
     end
+    for _,color in ipairs({"White","Blue"}) do
+        assert(read(color,"Suertes","Armar el Mazo"))
+        assert(not read(color,"Suertes","Ejemplo ilustrativo"))
+    end
+    grant(alice,"-armar")
+    onLoad(onSave())
+    assert(read("White","Suertes","Armar el Mazo"))
     grant(alice,"+apuntar")
     grant(bob,"+palanca")
     grant(bob,"+mazo")
