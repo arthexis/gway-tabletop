@@ -37,6 +37,22 @@ py -3 tabletop.py update-global --save "$save" --to tomo --apply
    the updated copy. If reload is unverified, inspect TTS and the original
    save before retrying. No automatic retry or restore occurs.
 
+If the manual save check stopped, first inspect the selected file and
+keep the previous copy. To observe a deliberate save of the separate local
+copy without requesting Save & Play, use this diagnostic instead of --apply.
+
+```powershell
+py -3 tabletop.py update-global --save "$save" --to tomo --check-save
+```
+
+At NOW, manually save the same local copy in TTS. The command sends only
+editor read requests. It waits up to ten seconds after event 6 for a stable,
+changed modification time. Identical bytes with a new timestamp are fine.
+The title and every saved Lua/XML pair must match exactly between files.
+Editor-only omissions cannot authorize changes on disk. On failure, check
+the timestamp, title or GUID/field diagnostic before any further attempt.
+Never touch timestamps or clear XML to get past a check.
+
 Use `--to poker` for the pinned Poker update. The tool accepts only known
 Poker or Tomo source digests, with CRLF normalized for source identification.
 The editor may omit exactly the last LF of an otherwise byte-identical,

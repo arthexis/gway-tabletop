@@ -99,7 +99,22 @@ class Update(unittest.TestCase):
     def output(self, *args, **kwargs):
         self.events.append(args[0])
         if "NOW" in args[0]:
-            if self.mode != "wrong save":
+            if self.mode in ("title", "lf", "ui", "object", "same stamp"):
+                data = dict(self.table)
+                if self.mode == "title":
+                    data["SaveName"] = "private title"
+                elif self.mode == "lf":
+                    data["LuaScript"] = "old"
+                elif self.mode == "ui":
+                    data["XmlUI"] = ""
+                elif self.mode == "object":
+                    data["ObjectStates"] = []
+                else:
+                    data["Date"] = "changed"
+                old = self.path.stat().st_mtime_ns
+                self.path.write_text(json.dumps(data), encoding="utf8")
+                os.utime(self.path, ns=(old, old))
+            if self.mode not in ("wrong save", "same stamp"):
                 stamp = self.path.stat().st_mtime_ns + 2_000_000_000
                 os.utime(self.path, ns=(stamp, stamp))
             self.callback(dict(messageID=6))
@@ -304,6 +319,41 @@ class Update(unittest.TestCase):
 
     def test_game_switch(self):
         self.rejects("switch")
+
+    def test_check_save_same_bytes_new_timestamp(self):
+        self.omitted_ui("<!--keep-->")
+        self.cli("--check-save")
+        self.assertEqual(self.calls, [{"messageID": 0}]*2)
+        self.assertFalse((self.home / ".gway-tabletop").exists())
+        self.assertIn("Manual save verified. No backup, update or reload.", self.events)
+
+    def test_delayed_write_after_callback(self):
+        self.mode = "wrong save"
+        stamp = self.path.stat().st_mtime_ns + 2_000_000_000
+        waits = []
+        def delayed(seconds):
+            waits.append(seconds)
+            if len(waits) == 45:
+                os.utime(self.path, ns=(stamp, stamp))
+        with patch.object(app.time, "sleep", delayed):
+            self.cli("--check-save")
+        self.assertGreater(len(waits), 45)
+        self.assertEqual(self.calls, [{"messageID": 0}]*2)
+
+    def test_specific_save_failures_never_reload(self):
+        for mode, message in (("wrong save", "unchanged mtime (bytes same)"),
+                              ("same stamp", "unchanged mtime (bytes changed)"),
+                              ("title", "SaveName changed"), ("object", "GUID ab1234 removed"),
+                              ("lf", "GUID -1 Lua lost final LF"),
+                              ("ui", "GUID -1 XML lost comments/whitespace")):
+            self.omitted_ui("<!--private text-->")
+            self.mode = mode
+            err = io.StringIO()
+            with patch.object(app.time, "sleep"), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                self.cli("--apply")
+            self.assertIn(message, err.getvalue())
+            self.assertNotIn("private", err.getvalue())
+        self.assertTrue(all(p["messageID"] == 0 for p in self.calls))
 
     def test_wrong_save(self):
         with patch.object(app.time, "sleep"):
