@@ -1,3 +1,5 @@
+**Before starting** use Games → Saved Games → Load on the target lab copy. Saving a second copy or overwriting it does not change the loaded slot used by Save & Play. A matching Lua, XML and manual save are insufficient to identify the loaded slot. Stop on any mismatch and inspect both files before further action.
+
 # Tomo · physical regression checklist
 
 Use a disposable copy with a fresh backup. Keep the original closed. After updating, verify the pinned Lua and saved Global XML. A single save notification during reload requires matching updated disk scripts/XML as well as the normal script callback and independent readback. Unexpected IDs, duplicate notifications and Lua errors stop verification. Never retry a write automatically.

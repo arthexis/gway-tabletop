@@ -21,12 +21,13 @@ LIMIT = 16 * 1024 * 1024
 TARGETS = {
     "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
               "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
-    "tomo": ("70aaa6104a30d4f5c28e100a87a79a41382562dc", "lua/Tomo.lua",
-             "d46d938ae01b83551dfe86b5d05bcdd4658bd9cb3115cad152e1049ac4cc90e1"),
+    "tomo": ("d6f75700f81762bbc4c189cd9b9dda9082dfe7df", "lua/Tomo.lua",
+             "421160622cf66ca7174173b8e36e55e3055c252419cfa9695d088c66b576f773"),
 }
 # Only known Poker sources can migrate to Tomo. Never discard a Tomo state.
 SOURCES = {
     "4c60b611f39272aab8489aef02717d5d9959fae1d17e40e61c853c0586e71b2f": "tomo",  # 33983c5
+    "d46d938ae01b83551dfe86b5d05bcdd4658bd9cb3115cad152e1049ac4cc90e1": "tomo",  # 70aaa61
     "f3197de40c24de1aea5c706112abfb9760b848df5c125f75b2cca0617ddc4bb7": "tomo",  # b2b92a7
     "c9f01f62fd0f90703f9c3738e306f03a48e464d1b14f314330bd2991d372ca11": "tomo",  # 1b4ee38
     "b9d5bd820cae0c0eacc17afec8d6ee00e512c7a59e2b59c47d5fa4b54c40bda5": "tomo",  # 29331a6
@@ -338,6 +339,8 @@ def update(args):
             print("Dry run only. No backup, update or reload.")
             return
         require(sys.stdin.isatty(), "Manual save requires a local interactive terminal.")
+        print("Save & Play writes the LOADED slot. Save As and Overwrite do not select it.")
+        print("Cancel unless you explicitly loaded the target copy via Games > Load before starting.")
         print("Save & Play discards unsaved changes. Close editors and stop play.")
         print("Save the current table over the selected local copy NOW (120 s).", flush=True)
         require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
@@ -349,7 +352,7 @@ def update(args):
             return
         backup(name, latest[1], items, args.to, original["-1"])
         phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
-        print("Confirm the same table, no pending edits and permission for Save & Play.")
+        print("Confirm explicit Load of the selected slot, no pending edits and permission for Save & Play.")
         require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
         require(saved(path) == latest and states(exchange(server)) == baseline,
                 "Table or scripts changed during confirmation.")
