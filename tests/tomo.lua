@@ -678,6 +678,13 @@ do
     drain()
     assert(#chat==before)
 
+    local pairCount=0
+    function group(pair)
+        assert(#pair==2 and pair[1].type=="Card" and pair[2].type=="Card")
+        for _,o in ipairs(pair) do assert(o.locked and not o.interactable) end
+        pairCount=pairCount+1
+        return {pair[2].putObject(pair[1],0)}
+    end
     local alice,bob="76561198000000001","76561198000000002"
     local oldPlayers=Player.getPlayers
     function Player.getPlayers() return {Player.White,Player.Blue} end
@@ -1110,12 +1117,13 @@ local native = {
     end
     onLoad({version=1,groups={},piles={old},ink={["3D"]={{{x=1,z=0},{x=2,z=0}}}}})
     selected={}
+    pairCount=0
     act(list[1],"Armar el Mazo","Blue")
     assert(pile() and not onSave().arms[bob])
     act(list[1],"Armar el Mazo","White")
     drain()
     r=onSave().arms[alice]
-    assert(not r.failed and not pile() and #scene==2,msg)
+    assert(pairCount==2 and not r.failed and not pile() and #scene==2,msg)
     assert(onSave().ink["tomo/"..r.family.."/2"])
     upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(onSave().well.up)
     assert(upper.contents[1]==list[1] and upper.contents[2]==list[3])

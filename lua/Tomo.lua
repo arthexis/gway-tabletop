@@ -1374,12 +1374,23 @@ local function routeCards(p,id,list,pos,color,migrating)
                 local a=base.getPosition()
                 o.setPosition({x=a.x,y=a.y+base.getBoundsNormalized().size.y+1,z=a.z})
                 joining={base,o}
-                stage="putObject"
-                base.putObject(o,0)
+                if base.type=="Card" then
+                    -- Group only this pair. Keep every other legacy card
+                    -- locked and never leave the pair interactive.
+                    stage="agrupar dos cartas"
+                    local result=group({o,base})
+                    if result and #result==1 and result[1].type=="Deck" then
+                        result[1].setLock(true)
+                        result[1].interactable=false
+                    end
+                else
+                    stage="putObject"
+                    base.putObject(o,0)
+                end
                 joining=nil
                 -- Card + Card may invalidate both old references. Never
                 -- retry insertion or infer the new deck from its position.
-                stage="identificación del mazo"
+                stage=#before==1 and "identificación del par" or "identificación del mazo"
                 local deck,after
                 local expected={[guid]=true}
                 for _,m in ipairs(before) do expected[m.guid]=true end
