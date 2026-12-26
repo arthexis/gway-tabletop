@@ -1,3 +1,6 @@
+-- Loading the Poker Global must leave every native notebook page alone.
+local notebookTouched=false
+Notes=setmetatable({}, {__index=function() notebookTouched=true return function() return {} end end})
 OPERATIONS_TEST=true
 local function exercise(n)
     local f=dofile("tests/poker.lua")
@@ -66,6 +69,12 @@ local function exercise(n)
     table.remove(scene)
     assert(copies==0)
     assert(onChat("!adopt",{color="White"})==false)
+    local function face(expected,color)
+        message=nil
+        assert(onChat("!face",{color=color or "White"})==false)
+        assert(message==expected,tostring(message))
+    end
+    face("!face: Operation in progress.")
     adopt("White")
     f.drain()
     assert(copies==1 and message:find("54 cards"),message)
@@ -84,24 +93,46 @@ local function exercise(n)
     f.drain()
     assert(managed.getQuantity()==54 and #scene==2)
     local loose=f.loose(table.remove(managed.ids,1))
+    selected={}
+    face("!face: Nothing selected. Drag a box around one card.")
+    selected={source,loose}
+    face("!face: Multiple objects selected.")
+    selected={source}
+    face("!face: Select a loose card.")
     selected={loose}
+    local notes=loose.getGMNotes
+    function loose.getGMNotes() error("Private notes read") end
     loose.resting=true
     loose.is_face_down=true
-    function loose.getZones() return {} end
-    message=nil
-    onChat("!face",{color="White"})
-    assert(not message)
-    function loose.getData() return {CardID=17} end
-    function Player.getAvailableColors() return {"White"} end
-    function Player.White.getHandCount() return 1 end
-    function Player.White.getHandObjects() return {loose} end
+    face("!face: Card is face down.")
     loose.is_face_down=false
-    onChat("!face",{color="White"})
-    assert(not message)
-    function Player.White.getHandObjects() return {} end
-    onChat("!face",{color="White"})
-    assert(message:find("Expected: "))
+    loose.resting=false
+    face("!face: Card is not resting.")
+    loose.resting=true
+    function Player.getAvailableColors() return {"White","Blue"} end
+    function Player.White.getHandCount() return 0 end
+    function Player.Blue.getHandCount() return 1 end
+    function Player.Blue.getHandObjects() return {loose} end
+    function loose.getZones() return {{}} end
+    face("!face: Card is in a hand.")
+    function Player.Blue.getHandObjects() return {} end
+    face("!face: Card is inside a zone.")
+    function loose.getZones() return {} end
+    function loose.getGMNotes() return "gway:poker:INVALID" end
+    face("!face: No valid GWay poker identity.")
+    loose.getGMNotes=notes
+    function loose.getData() return {CardID=17} end
+    face(nil,"Blue")
+    face("Expected: "..notes():match("poker:(.+)").." | CardID 17")
+    menu["Poker: toggle local bridge"]("White")
+    face("!face: Local bridge enabled.")
+    onLoad("playing")
+    face("!face: Hand in progress.")
+    onLoad("interrupted")
+    face("!face: Duel active or interrupted.")
 end
 exercise(52)
 exercise(54)
 print("Native adoption passed")
+
+assert(not notebookTouched,"Poker accessed the Tomo notebook")
