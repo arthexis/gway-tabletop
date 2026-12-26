@@ -39,6 +39,12 @@ py -3 tabletop.py update-global --save "$save" --to tomo --apply
 
 Use `--to poker` for the pinned Poker update. The tool accepts only known
 Poker or Tomo source digests, with CRLF normalized for source identification.
+The editor may omit exactly the last LF of an otherwise byte-identical,
+known Global Lua file. Subsequent reads must match the initial editor
+snapshot exactly. XML and object scripts remain exact. A mismatch reports
+GUID, field and digest prefixes without printing scripts. If saved XML is
+nonempty and editor UI is absent or empty, stop and retain the original
+save. Do not clear the XML or force Save & Play.
 It rejects customized Lua, pending differences in scripts or XML, active
 Poker saves, and Tomo-to-Poker conversion. It checks the saved
 [top-level objects](https://kb.tabletopsimulator.com/custom-content/save-file-format/)

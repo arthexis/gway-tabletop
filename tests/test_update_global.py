@@ -76,6 +76,8 @@ class Update(unittest.TestCase):
             self.calls.append(packet)
             if packet["messageID"] == 1:
                 self.live[0] = packet["scriptStates"][0]
+                if self.mode == "terminal":
+                    self.live[0]["script"] = self.live[0]["script"].removesuffix("\n")
                 if self.mode == "lua":
                     self.callback(dict(messageID=3, error="private diagnostic"))
                     continue
@@ -129,6 +131,46 @@ class Update(unittest.TestCase):
         backup, = self.home.glob(".gway-tabletop/backups/*.json")
         self.assertEqual(json.loads(backup.read_text(encoding="utf8"))["scriptStates"], original)
         self.assertIn("Verified Global SHA-256", self.events)
+
+    def final_lf(self):
+        self.table["LuaScript"] = "old\n"
+        self.path.write_text(json.dumps(self.table), encoding="utf8")
+        self.ctx.enter_context(patch.dict(app.SOURCES, {
+            app.digest(b"old\n"): "poker", app.digest(b"new\n"): "tomo"}))
+        self.git.return_value.stdout = b"new\n"
+        app.TARGETS["tomo"] = ("a"*40, "lua/Tomo.lua", app.digest(b"new\n"))
+
+    def test_terminal_lf_round_trip(self):
+        self.final_lf()
+        self.mode = "terminal"
+        self.cli("--dry-run")
+        self.assertEqual(self.calls, [{"messageID": 0}])
+        self.cli("--apply")
+        self.assertEqual(self.calls[4]["scriptStates"][0]["ui"], "<UI/>")
+        self.assertIn("Verified Global SHA-256", self.events)
+
+    def test_terminal_lf_never_masks_xml(self):
+        self.final_lf()
+        for present in (True, False):
+            if present:
+                self.live[0]["ui"] = ""
+            else:
+                del self.live[0]["ui"]
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                self.cli("--apply")
+            self.assertIn("editor ui " + ("empty" if present else "absent"), err.getvalue())
+            self.assertNotIn("<UI/>", err.getvalue())
+        self.assertEqual(self.calls, [{"messageID": 0}]*2)
+
+    def test_reject_other_whitespace_or_object_change(self):
+        self.final_lf()
+        for value in ("old ", "old\n\n", "old\r", "ol"):
+            self.live[0]["script"] = value
+            self.rejects("normal")
+        self.live[0]["script"] = "old"
+        self.live[1]["script"] += "\n"
+        self.rejects("normal")
 
     def test_wrong_pin(self):
         self.git.return_value.stdout = b"arbitrary"
