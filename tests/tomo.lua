@@ -1016,7 +1016,8 @@ local native = {
                 local original=deck.getGUID
                 deck.getGUID=function() deck.getGUID=original return "" end
             end
-            return enable(deck)
+            enable(deck)
+            if not other.delayed then return deck end
         end
         return o
     end

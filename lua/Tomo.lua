@@ -1374,25 +1374,43 @@ local function routeCards(p,id,list,pos,color,migrating)
                 local a=base.getPosition()
                 o.setPosition({x=a.x,y=a.y+base.getBoundsNormalized().size.y+1,z=a.z})
                 joining={base,o}
-                local deck=base.putObject(o,0)
+                stage="putObject"
+                base.putObject(o,0)
                 joining=nil
-                assert(deck and deck.type=="Deck")
-                deck.setLock(true)
-                deck.interactable=false
-                stage="estabilización"
-                local after
+                -- Card + Card may invalidate both old references. Never
+                -- retry insertion or infer the new deck from its position.
+                stage="identificación del mazo"
+                local deck,after
+                local expected={[guid]=true}
+                for _,m in ipairs(before) do expected[m.guid]=true end
                 for attempt=1,20 do
                     coroutine.yield()
-                    local ref=deck.getGUID()
-                    if ref and ref~="" and getObjectFromGUID(ref)==deck then
-                        lane[k]=ref
-                        if not deck.spawning then
-                            after=records(deck)
-                            if #after==#before+1 and fits(lane,deck) then break end
+                    for _,candidate in ipairs(getObjects()) do
+                        if candidate.type=="Deck" and not candidate.spawning and not candidate.held_by_color
+                            and publicTable(candidate) then
+                            local ref=candidate.getGUID()
+                            if ref and ref~="" and getObjectFromGUID(ref)==candidate then
+                                local items=records(candidate)
+                                local exact=#items==#before+1
+                                if exact then
+                                    for _,m in ipairs(items) do
+                                        if not expected[m.guid] then exact=false break end
+                                    end
+                                end
+                                if exact and fits(lane,candidate) then
+                                    assert(not deck)
+                                    deck,after=candidate,items
+                                end
+                            end
                         end
                     end
+                    if deck then break end
                 end
-                assert(after and not deck.spawning and #after==#before+1 and fits(lane,deck))
+                assert(deck)
+                lane[k]=deck.getGUID()
+                stage="bloqueo"
+                deck.setLock(true)
+                deck.interactable=false
                 stage="orientación"
                 assert(deck.is_face_down==(k=="down"))
                 stage="orden"
