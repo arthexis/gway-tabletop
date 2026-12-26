@@ -178,20 +178,41 @@ def exchange(server, replacement=None):
     return frame.get("scriptStates")
 
 
-def backup(name, fingerprint, items, mode):
+def backup(name, fingerprint, items, mode, saved_global):
     folder = Path.home() / ".gway-tabletop" / "backups"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.NamedTemporaryFile("w", dir=folder, prefix="global-", suffix=".json",
                                      encoding="utf-8", delete=False) as f:
         json.dump(dict(table=name, save_sha256=fingerprint, scriptStates=items,
+                       savedGlobal=dict(script=saved_global[0], ui=saved_global[1]),
                        target=TARGETS[mode]), f, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())
     print("Private script backup", f.name)
 
 
+def inert_ui(xml):
+    """Recognize only XML 1.0 S and Comment tokens. Never expand entities."""
+    if re.search(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", xml):
+        return False
+    pos = 0
+    while pos < len(xml):
+        if xml[pos] in " \t\r\n":
+            pos += 1
+            continue
+        if not xml.startswith("<!--", pos):
+            return False
+        # The first double hyphen must close this comment. This also
+        # rejects a nested opener, a trailing hyphen and a missing end.
+        end = xml.find("--", pos + 4)
+        if end < 0 or not xml.startswith("-->", end):
+            return False
+        pos = end + 3
+    return True
+
+
 def check_snapshot(items, expected, reason):
-    """Allow exactly one terminal LF omitted by TTS on reviewed Global Lua.
+    """Check reviewed Global Lua and saved XML against the editor projection.
 
     The expected Global has already passed the source or target digest check.
     Return the raw snapshot so subsequent reads must match it exactly.
@@ -208,6 +229,9 @@ def check_snapshot(items, expected, reason):
             if (guid == "-1" and i == 0 and a == b + "\n"
                     and digest(a.encode()) in SOURCES):
                 print("Global Lua: editor omitted the reviewed final LF.")
+                continue
+            if guid == "-1" and i == 1 and not b and inert_ui(a):
+                print("Global UI: editor omitted only XML whitespace/comments. Preserving saved XML.")
                 continue
             kind = "content"
             if i == 1 and not b:
@@ -256,7 +280,7 @@ def update(args):
                 "Wrong save, pending edits or unchanged file.")
         items = exchange(server)
         require(states(items) == baseline, "Table changed during save.")
-        backup(name, latest[1], items, args.to)
+        backup(name, latest[1], items, args.to, original["-1"])
         phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
         print("Confirm the same table, no pending edits and permission for Save & Play.")
         require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
