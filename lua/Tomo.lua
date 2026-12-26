@@ -18,19 +18,50 @@ local function identity(notes)
     end
 end
 
+-- Each seat can change hands. Persist the account's use even with no cards.
+local arms,claims,joining={},{},nil
+local function accountId(color)
+    local p=Player[color]
+    if not p or color=="Grey" or color=="Black" or not p.seated then return end
+    local id=p.steam_id
+    if type(id)~="string" or #id~=17 or not id:match("^7656119%d+$") then return end
+    for _,other in ipairs(Player.getPlayers()) do
+        if other.color~=color and other.steam_id==id then return end
+    end
+    return id
+end
+
+local function linked(o)
+    if o and o.getGUID then
+        local guid=o.getGUID()
+        for id,p in pairs(arms) do
+            if p.down==guid then return p,"down",id end
+            if p.up==guid then return p,"up",id end
+        end
+    end
+end
+
+local function cardKey(notes,guid)
+    local id=identity(notes)
+    if id and guid and claims[guid] then return guid..":"..id end
+    return id
+end
+
+local function key(o) return cardKey(o.getGMNotes(),o.getGUID()) end
+
 -- Reject duplicate identities, even if the other copy is in a deck.
 local function inventory()
     local seen={}
-    local function record(notes,obj)
-        local id=identity(notes)
+    local function record(notes,obj,guid)
+        local id=cardKey(notes,guid)
         if id then
             if seen[id]~=nil then seen[id]=false else seen[id]=obj end
         end
     end
     for _,o in ipairs(getObjects()) do
-        if o.type=="Card" then record(o.getGMNotes(),o)
+        if o.type=="Card" then record(o.getGMNotes(),o,o.getGUID())
         elseif o.type=="Deck" then
-            for _,c in ipairs(o.getObjects()) do record(c.gm_notes,o) end
+            for _,c in ipairs(o.getObjects()) do record(c.gm_notes,o,c.guid) end
         end
     end
     return seen
@@ -121,7 +152,7 @@ local function sample()
     if not pen then return end
     local o,p=pen.card,Player[pen.color]
     if not p.host or p.getHoverObject()~=o or not drawable(o)
-        or identity(o.getGMNotes())~=pen.id then pen=nil return end
+        or key(o)~=pen.id then pen=nil return end
     local v=o.positionToLocal(p.getPointerPosition())
     local s,scale=o.getBoundsNormalized().size,o.getScale()
     if math.abs(v.x*scale.x)>s.x/2 or math.abs(v.z*scale.z)>s.z/2 then pen=nil return end
@@ -140,7 +171,7 @@ function onScriptingButtonDown(index,color)
     pen=nil
     local o=p.getHoverObject()
     if not drawable(o) then return end
-    local id=identity(o.getGMNotes())
+    local id=key(o)
     if not id or inventory()[id]~=o then return end
     if not shown[o] and #o.getVectorLines()>0 then
         return printToColor("Hay trazos externos en esta carta.",color)
@@ -216,6 +247,16 @@ local function fromHand(o,color,count)
 end
 
 function onObjectLeaveContainer(container,o)
+    local pair,lane=linked(container)
+    if pair and not loading then
+        local last=container.remainder
+        if last then
+            pair[lane]=last.getGUID()
+            last.use_hands=lane=="down"
+            last.sticky=lane=="up"
+        end
+        if lane=="up" then o.use_hands=false end
+    end
     if container.type~="Deck" or loading then return end
     startMove(o,"deck",o.held_by_color)
     local move=origins[o]
@@ -255,6 +296,13 @@ local function awaitPlacement(o,color)
 end
 
 function onObjectPickUp(color,o)
+    local pair,lane=linked(o)
+    if pair and o.type=="Card" and not loading then
+        for _,other in ipairs(Player[color].getSelectedObjects()) do
+            if other~=o and linked(other)==pair then return end
+        end
+        pair[lane]=nil
+    end
     if drops[o.getGUID()] or (origins[o] and origins[o].scripted) then origins[o]=nil end
     if not origins[o] then fromHand(o,color,1) end
     if origins[o] and not origins[o].color then origins[o].color,origins[o].actor=color,displayName(color) end
@@ -284,7 +332,7 @@ end
 local releaseExposed
 function onUpdate()
     for o,id in pairs(shown) do
-        if not drawable(o) or identity(o.getGMNotes())~=id then eraseDisplay(o) end
+        if not drawable(o) or key(o)~=id then eraseDisplay(o) end
     end
     sample()
     ticks=ticks+1
@@ -388,7 +436,7 @@ local function inspect(g,creating)
         if upright then aligned=aligned+1
         elseif not sameAngle(r.y,g.yaw+90) then return nil,"Giro no válido." end
         local id,label,value=identity(o.getGMNotes())
-        if not id or seen[id]~=o then return nil,"Identidad inválida o duplicada." end
+        if not id or seen[key(o)]~=o then return nil,"Identidad inválida o duplicada." end
         if o.is_face_down then
             hidden=hidden+1
             labels[i]="Misterio"
@@ -922,6 +970,8 @@ render=function(p)
 end
 
 function tryObjectRandomize(o,color)
+    local _,lane=linked(o)
+    if lane=="up" then return false end
     local p=stacked[o.getGUID()]
     if not p then return true end
     if color and Player[color] and Player[color].host then shuffle(p) end
@@ -945,6 +995,8 @@ function onPlayerAction(player,action,targets)
         local guid=o.getGUID()
         local flip=action==Player.Action.FlipOver or action==Player.Action.FlipIncrementalLeft
             or action==Player.Action.FlipIncrementalRight
+        local pair,lane=linked(o)
+        if pair and (flip or (lane=="up" and (action==Player.Action.Randomize or action==Player.Action.Deal))) then return false end
         if flip and owner[guid] and o.is_face_down and player.host and #targets==1 then
             disclose(owner[guid],player.color)
             return false
@@ -959,60 +1011,228 @@ function onPlayerAction(player,action,targets)
     return true
 end
 
-local function importDeck(color)
-    if not Player[color].host or loading then return end
-    local selected=Player[color].getSelectedObjects()
-    local deck=selected[1]
-    if #selected~=1 or deck.type~="Deck" or not deck.is_face_down or not deck.resting
-        or not publicTable(deck) then return printToColor("Selecciona un mazo adoptado boca abajo.",color) end
-    local seen,order=inventory(),{}
-    for _,c in ipairs(deck.getObjects()) do
-        local id=identity(c.gm_notes)
-        if not id or seen[id]~=deck then return printToColor("Mazo no válido.",color) end
-        table.insert(order,id)
+-- Native Deck objects retain their own order, draw, cut and shuffle mechanics.
+-- Each lane may also have just one Card or be empty.
+local function records(o)
+    if o.type=="Card" then return {{guid=o.getGUID(),gm_notes=o.getGMNotes()}} end
+    if o.type=="Deck" then return o.getObjects() end
+    return {}
+end
+
+local function fits(p,o)
+    local list=records(o)
+    if #list==0 then return false end
+    for _,m in ipairs(list) do
+        if not p.members[m.guid] or p.members[m.guid]~=identity(m.gm_notes) then return false end
     end
-    if #order<2 or #order>54 then return end
-    local a=deck.getPosition()
-    local deckHeight=deck.getBoundsNormalized().size.y
-    local p={x=a.x,z=a.z,cards={}}
+    return true
+end
+
+local function setLane(p,k,o)
+    p[k]=o and o.getGUID() or nil
+    if o then
+        o.sticky=k=="up"
+        o.use_hands=k=="down"
+        o.interactable=true
+        o.setLock(false)
+    end
+end
+
+local function attach(p,id,guid,face,seen)
+    if not claims[guid] and ink[face] and seen[face] then
+        ink[guid..":"..face],ink[face]=ink[face],nil
+    end
+    p.members[guid],claims[guid]=face,id
+end
+
+local function restack(p,pos)
+    local y=pos.y
+    for _,k in ipairs({"up","down"}) do
+        if p[k] then
+            local o=assert(getObjectFromGUID(p[k]))
+            local h=o.getBoundsNormalized().size.y
+            o.setPosition({x=pos.x,y=y+h/2,z=pos.z})
+            y=y+h+0.003
+            setLane(p,k,o)
+        end
+    end
+end
+
+local function ready(p)
+    if p.failed or loading or dealing then return false end
+    for _,k in ipairs({"up","down"}) do
+        if p[k] then
+            local o=getObjectFromGUID(p[k])
+            if not o or not fits(p,o) or o.held_by_color or o.spawning or not publicTable(o)
+                or o.is_face_down~=(k=="down") or not o.resting then return false end
+        end
+    end
+    return true
+end
+
+local function announceArm(color)
+    printToAll(displayName(color)..": Armar el Mazo")
+end
+
+-- Move physical originals only. Validate each resulting Deck by its actual
+-- top-to-bottom GUID list before adding another card. Never replay a failure.
+local function buildPair(p,id,list,pos,color,migrating)
     loading=true
-    deck.interactable=false
-    local function accept(o)
-        if not o or o.type~="Card" or identity(o.getGMNotes())~=order[#p.cards+1] then return false end
-        o.interactable=false
+    local seen=inventory()
+    for _,o in ipairs(list) do
+        local guid=o.getGUID()
+        attach(p,id,guid,identity(o.getGMNotes()),seen)
+        revealed[guid],stacked[guid],origins[o],drops[guid]=nil,nil,nil,nil
+        eraseDisplay(o)
+        o.clearContextMenu()
         o.setLock(true)
-        p.step=o.getBoundsNormalized().size.y+0.003
-        p.y=a.y-deckHeight/2+p.step/2
-        table.insert(p.cards,item(o,false))
-        return true
+        o.use_hands,o.interactable=false,false
     end
-    local function stop(reason)
-        loading=false
-        if #p.cards==#order then table.insert(piles,p) render(p)
-        else
-            if not deck.isDestroyed() then deck.interactable=true end
-            for i,m in ipairs(p.cards) do
-                loose(m,{x=p.x+4,y=p.y+i*p.step,z=p.z},false)
+    for _,k in ipairs({"up","down"}) do
+        if p[k] then
+            local o=getObjectFromGUID(p[k])
+            o.setLock(true)
+            o.interactable=false
+        end
+    end
+    local task=coroutine.create(function()
+        if migrating then coroutine.yield() end
+        for i=#list,1,-1 do
+            local o=list[i]
+            local k=o.is_face_down and "down" or "up"
+            if migrating then assert((k=="up")==migrating.cards[i].up) end
+            local base=p[k] and getObjectFromGUID(p[k])
+            local guid=o.getGUID()
+            if base then
+                local before=records(base)
+                local a=base.getPosition()
+                o.setPosition({x=a.x,y=a.y+base.getBoundsNormalized().size.y+1,z=a.z})
+                joining={base,o}
+                local deck=base.putObject(o,0)
+                joining=nil
+                assert(deck and deck.type=="Deck")
+                deck.setLock(true)
+                deck.interactable=false
+                p[k]=deck.getGUID()
+                coroutine.yield()
+                local after=records(deck)
+                assert(#after==#before+1 and after[1].guid==guid and fits(p,deck))
+                for j,m in ipairs(before) do assert(after[j+1].guid==m.guid) end
+            else
+                p[k]=guid
             end
         end
-        printToColor(reason,color)
-    end
-    local function nextCard()
-        local count=deck.getQuantity()
-        local last
-        local function taken(o)
-            if not accept(o) then return stop("Revisa las cartas extraídas.") end
-            if count==2 then
-                Wait.frames(function()
-                    if not accept(last) then return stop("Revisa la última carta.") end
-                    stop("Mazo del Tomo listo.")
-                end,2)
-            else Wait.frames(nextCard,1) end
+        restack(p,pos)
+    end)
+    local actor=displayName(color)
+    local function step()
+        if arms[id]~=p then return end
+        local ok=coroutine.resume(task)
+        joining=nil
+        if ok and coroutine.status(task)~="dead" then return Wait.frames(step,3) end
+        loading=false
+        if not ok then
+            p.failed=true
+            return printToColor("Operación interrumpida. No guardes. Recupera la copia anterior.",color)
         end
-        deck.takeObject({index=0,position={x=a.x+4,y=a.y+2+#p.cards*0.1,z=a.z},smooth=false,callback_function=taken})
-        if count==2 then last=deck.remainder end
+        if migrating then printToAll(actor..": Armar el Mazo") end
     end
-    nextCard()
+    step()
+end
+
+local function arm(color)
+    local id=accountId(color)
+    local function stop(msg) printToColor(msg,color) end
+    if not id then return stop("Ocupa un asiento con identidad de Steam.") end
+    if arms[id] then return stop("Ya usaste Armar el Mazo en esta partida.") end
+    if loading or dealing then return stop("Espera a que termine la operación.") end
+    local selection=Player[color].getSelectedObjects()
+    local deck=selection[1]
+    if #selection~=1 or not deck or linked(deck) or not publicTable(deck) or deck.held_by_color then
+        return stop("Selecciona solo tu mazo adoptado.")
+    end
+    local p={members={}}
+    local old=stacked[deck.getGUID()]
+    if old then
+        if old.reveal then return stop("Extrae la carta revelada antes de convertir.") end
+        if not stackValid(old) then return stop("Revisa la pila anterior.") end
+        local list={}
+        for _,m in ipairs(old.cards) do
+            if claims[m.guid] then return stop("Pila ya registrada.") end
+            table.insert(list,getObjectFromGUID(m.guid))
+        end
+        arms[id]=p
+        for i,q in ipairs(piles) do if q==old then table.remove(piles,i) break end end
+        for i,m in ipairs(old.cards) do
+            local o=list[i]
+            o.use_grid,o.use_snap_points=m.grid,m.snap
+            o.setRotation({x=0,y=0,z=m.up and 0 or 180})
+        end
+        return buildPair(p,id,list,{x=old.x,y=old.y-old.step/2,z=old.z},color,old)
+    end
+    if deck.type~="Deck" or not deck.resting or not deck.is_face_down then
+        return stop("Selecciona un mazo adoptado boca abajo.")
+    end
+    local cards=records(deck)
+    if #cards<2 or #cards>54 then return stop("Mazo no válido.") end
+    local ids,guids={},{}
+    for _,m in ipairs(cards) do
+        local face=identity(m.gm_notes)
+        if not face or ids[face] or type(m.guid)~="string" or #m.guid~=6 or guids[m.guid] or claims[m.guid] then
+            return stop("Revisa la adopción y las identidades del mazo.")
+        end
+        ids[face],guids[m.guid]=true,true
+    end
+    local seen=inventory()
+    arms[id]=p
+    for _,m in ipairs(cards) do attach(p,id,m.guid,identity(m.gm_notes),seen) end
+    setLane(p,"down",deck)
+    announceArm(color)
+end
+
+-- Select both actual objects; the subsequent pickup is entirely native.
+local function selectPair(color)
+    local id=accountId(color)
+    local p=id and arms[id]
+    if not p or not ready(p) or not (p.up or p.down) then
+        return printToColor("No hay un mazo disponible para tu cuenta.",color)
+    end
+    Player[color].clearSelectedObjects()
+    for _,k in ipairs({"up","down"}) do
+        if p[k] then getObjectFromGUID(p[k]).addToPlayerSelection(color) end
+    end
+end
+
+local function returnNative(p,id,move,color)
+    if not ready(p) or not Player[color].host then return end
+    local list,used={},{}
+    if move.single then
+        local o=getObjectFromGUID(move.single)
+        if not o or o.type~="Card" or linked(o) or owner[move.single] or stacked[move.single]
+            or o.getLock() or o.is_face_down or not publicTable(o) or not o.resting then return end
+        list[1]=o
+    else
+        local s=inspect(move.group)
+        if not s or #(move.order or "")~=#s.cards then return printToColor("Revisa el orden.",color) end
+        for digit in move.order:gmatch(".") do
+            local o=s.cards[tonumber(digit)]
+            if not o or used[o] then return printToColor("Orden no válido.",color) end
+            used[o]=true
+            table.insert(list,o)
+        end
+    end
+    local seen=inventory()
+    for _,o in ipairs(list) do
+        local guid=o.getGUID()
+        if (claims[guid] or accountId(color))~=id or not key(o) or seen[key(o)]~=o then
+            return printToColor("Material ajeno o ambiguo.",color)
+        end
+    end
+    local base=getObjectFromGUID(p.up or p.down)
+    local a=base.getPosition()
+    local pos={x=a.x,y=a.y-base.getBoundsNormalized().size.y/2,z=a.z}
+    if move.group then release(move.group) end
+    buildPair(p,id,list,pos,color,false)
 end
 
 local function insert(p,group,order,color)
@@ -1118,6 +1338,8 @@ function onPlayerPing(player,position,object)
     local move=pending
     pending=nil
     if move.returning or move.single then
+        local pair,lane,id=linked(object)
+        if pair then return returnNative(pair,id,move,player.color) end
         local p=object and stacked[object.getGUID()]
         if not p or not stackValid(p) then return printToColor("Señala un mazo del Tomo.",player.color) end
         if move.single then
@@ -1162,6 +1384,9 @@ end
 function onPlayerChangeColor() pending=nil end
 
 function tryObjectEnterContainer(container,object)
+    if joining and ((container==joining[1] and object==joining[2]) or
+        (container==joining[2] and object==joining[1])) then return true end
+    if linked(container) or linked(object) then return false end
     if pawnOwner(object) then return false end
     if anchor(object) or anchor(container) then return false end
     if stacked[container.getGUID()] or stacked[object.getGUID()] then return false end
@@ -1174,6 +1399,7 @@ function tryObjectEnterContainer(container,object)
 end
 
 function tryObjectRotate(object,spin,flip,color,oldSpin,oldFlip)
+    if linked(object) and flip and flip~=oldFlip then return false end
     local g=owner[object.getGUID()]
     if g and object.is_face_down and flip==0 and color and Player[color].host then disclose(g,color) end
     if flip and flip~=oldFlip and (anchor(object) or (object.type=="Card" and identity(object.getGMNotes()) and not object.is_face_down and publicTable(object))) then return false end
@@ -1220,7 +1446,7 @@ local function form(color,root)
     if not Player[color].host or not root.is_face_down or not publicTable(root) then return end
     local all,boxes={},{}
     for _,o in ipairs(getObjects()) do
-        if o.type=="Card" and identity(o.getGMNotes()) and publicTable(o) then
+        if o.type=="Card" and not linked(o) and identity(o.getGMNotes()) and publicTable(o) then
             table.insert(all,o)
             boxes[o]=footprint(o)
         end
@@ -1247,6 +1473,7 @@ end
 function onObjectDrop(color,o)
     local mask=pawnOwner(o)
     if mask then return pointPawn(mask,o,color) end
+    if linked(o) then return end
     if loading or not color or not Player[color] or (not Player[color].host and not origins[o]) or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
@@ -1316,9 +1543,9 @@ local function status(color)
         if o.type=="Card" and not material[o] then
             local id,label=identity(o.getGMNotes())
             if id then
-                if stacked[o.getGUID()] or not publicTable(o) or o.held_by_color or o.spawning then
+                if linked(o) or stacked[o.getGUID()] or not publicTable(o) or o.held_by_color or o.spawning then
                     out=out+1
-                elseif o.is_face_down or seen[id]~=o then
+                elseif o.is_face_down or seen[key(o)]~=o then
                     table.insert(lines,"Ofrenda boca abajo o sin verificar")
                 else table.insert(lines,"Ofrenda · "..label) end
             end
@@ -1360,7 +1587,7 @@ local function restorePiles(saved)
 end
 
 function onSave()
-    return JSON.encode({version=1,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
+    return JSON.encode({version=1,arms=arms,serial=serial,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
 end
 
 local function validSave(data)
@@ -1387,6 +1614,7 @@ local function validSave(data)
 end
 
 function onLoad(saved)
+    arms,claims,joining={},{},nil
     groups,owner,pending={},{},nil
     serial=0
     ink,shown,pen,ticks={},{},nil,0
@@ -1398,11 +1626,24 @@ function onLoad(saved)
     end
     addContextMenuItem("Nombre del personaje",nameCharacter)
     addContextMenuItem("Estado del Tomo",status)
-    addContextMenuItem("Preparar mazo del Tomo",importDeck)
+    addContextMenuItem("Armar el Mazo",arm)
+    addContextMenuItem("Seleccionar mi mazo",selectPair)
     addContextMenuItem("Insertar Ofrenda",returnOne)
     if not saved or saved=="" then return end
     local ok,data=pcall(JSON.decode,saved)
     if not ok or not validSave(data) then return end
+    if type(data.arms)=="table" then
+        for id,p in pairs(data.arms) do
+            if type(p)=="table" and type(p.members)=="table" then
+                arms[id]=p
+                for guid in pairs(p.members) do claims[guid]=id end
+                for _,k in ipairs({"up","down"}) do
+                    local o=type(p[k])=="string" and getObjectFromGUID(p[k])
+                    if p[k] and (not o or not fits(p,o)) then p[k]=nil end
+                end
+            end
+        end
+    end
     if type(data.characters)=="table" then
         for id,name in pairs(data.characters) do characters[id]=plainName(name) end
     end

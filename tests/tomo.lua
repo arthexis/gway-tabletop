@@ -205,31 +205,16 @@ a.p.x=6
 hand={c}
 assert(not status():find("AV %("))
 hand={}
-local deck={type="Deck",is_face_down=true,resting=true,ids={"2S","3S","4S"}}
-function deck.getGUID() return "d00000" end
-function deck.getPosition() return {x=-20,y=1,z=0} end
-function deck.getBoundsNormalized() return {size={y=0.15}} end
-function deck.getQuantity() return #deck.ids end
-function deck.getZones() return {} end
-function deck.getObjects()
-    local list={}
-    for _,id in ipairs(deck.ids) do table.insert(list,{gm_notes="gway:poker:"..id}) end
-    return list
+-- Existing pre-native saved pile, retained for migration tests.
+local legacy=onSave()
+local old={x=-20,y=1,z=0,step=0.053,cards={}}
+for i,id in ipairs({"2S","3S","4S"}) do
+    local o=card(id,-20,true)
+    old.cards[i]={guid=o.getGUID(),up=false,grid=true,snap=true,hands=true}
 end
-function deck.takeObject(args)
-    assert(args.index==0)
-    local o=card(table.remove(deck.ids,1),0,true)
-    if #deck.ids==1 then
-        deck.remainder=card(table.remove(deck.ids,1),0,true)
-        deck.type="Consumed"
-        deck.getPosition=function() return {x=100,z=100} end
-    end
-    Wait.frames(function() args.callback_function(o) end)
-end
-table.insert(scene,deck)
-selected={deck}
-menu["Preparar mazo del Tomo"]("White")
-while #queue>0 do table.remove(queue,1)() end
+legacy.piles={old}
+onLoad(legacy)
+drain()
 local function pile(i) return onSave().piles[i or 1] end
 local function at(i,index) return getObjectFromGUID(pile(i).cards[index or 1].guid) end
 local function moveAside(o) o.p.x=60 end
@@ -876,3 +861,138 @@ for n=2,10 do
 end
 caption(x,"[2]") -- Four tens, sum 40.
 print("Tomo five-card scoring passed")
+
+-- Simulate engine-owned containers, including replacement GUIDs on collapse.
+do
+    local function remove(o)
+        for i,v in ipairs(scene) do if o==v then table.remove(scene,i) return end end
+        error("missing object")
+    end
+    local function enable(o)
+        function o.addToPlayerSelection(color) table.insert(selected,o) end
+        function o.putObject(other,index)
+            assert(index==0 and (not o.locked or tryObjectEnterContainer(o,other)))
+            local cards=o.contents or {o}
+            remove(other)
+            remove(o)
+            table.insert(cards,1,other)
+            local deck=card("native",o.p.x,o.is_face_down)
+            deck.type="Deck"
+            deck.contents=cards
+            function deck.getQuantity() return #cards end
+            function deck.getObjects()
+                local r={}
+                for i,v in ipairs(cards) do r[i]={index=i-1,guid=v.getGUID(),gm_notes=v.getGMNotes()} end
+                return r
+            end
+            function deck.getBoundsNormalized() return {size={x=2,y=0.05*#cards,z=3}} end
+            function deck.shuffle()
+                assert(tryObjectRandomize(deck,"White"))
+                cards[1],cards[#cards]=cards[#cards],cards[1]
+                onObjectRandomize(deck,"White")
+            end
+            function deck.takeObject(args)
+                local v=table.remove(cards,args.index+1)
+                v.setPosition(args.position)
+                v.setRotation(args.rotation)
+                table.insert(scene,v)
+                if #cards==1 then
+                    remove(deck)
+                    deck.remainder=cards[1]
+                    table.insert(scene,cards[1])
+                end
+                onObjectLeaveContainer(deck,v)
+                return v
+            end
+            return enable(deck)
+        end
+        return o
+    end
+
+    scene,hand,whiteHand,chat={},{},{},{}
+    local alice,bob="76561198000000001","76561198000000002"
+    Player.White.steam_id,Player.Blue.steam_id=alice,bob
+    Player.White.seated,Player.Blue.seated=true,true
+    function Player.getPlayers() return {Player.White,Player.Blue} end
+    function Player.Blue.getSelectedObjects() return selected end
+    function printToColor(s,c) msg=s end
+    onLoad("")
+    local function deck(x)
+        local first=enable(card("3C",x,true))
+        local second=enable(card("7S",x,true))
+        local d=first.putObject(second,0)
+        d.p={x=x,y=1,z=0}
+        return d
+    end
+    local function arm(o,color)
+        selected={o}
+        menu["Armar el Mazo"](color)
+        drain()
+    end
+    local d,e=deck(0),deck(50)
+    arm(d,"White")
+    arm(e,"Blue")
+    assert(#chat==2 and chat[1]:find("Armar el Mazo",1,true))
+    assert(#scene==2 and not d.locked and not e.locked and not pile())
+    assert(onSave().arms[alice].down==d.getGUID() and onSave().arms[bob].down==e.getGUID())
+    assert(onPlayerAction(Player.Blue,Player.Action.PickUp,{e}))
+    assert(tryObjectRandomize(d,"White"))
+    d.shuffle()
+    assert(not d.menu["Revelar carta superior"] and not d.menu["Extraer cartas boca arriba"])
+    onLoad(onSave())
+    Player.White.steam_id,Player.Blue.steam_id=bob,alice
+    onPlayerChangeColor()
+    arm(e,"Blue")
+    assert(msg:find("Ya usaste") and #chat==2)
+    Player.White.steam_id,Player.Blue.steam_id=alice,bob
+    local hidden=enable(card("9H",20,true))
+    local first=enable(card("2S",22))
+    local second=enable(card("4D",24))
+    onObjectDrop("White",hidden)
+    drain()
+    act(first,"Devolver amarre")
+    onChat("!orden 312",Player.White)
+    signal(d)
+    drain()
+    local r=onSave().arms[alice]
+    for _,o in ipairs(scene) do assert(o.type=="Deck" or o.removed) end
+    assert(not r.failed and #onSave().groups==0,msg)
+    local upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(r.up)
+    assert(upper.contents[1]==hidden and upper.is_face_down)
+    assert(lower.contents[1]==second and lower.contents[2]==first)
+    assert(lower.sticky and not lower.is_face_down and not lower.use_hands)
+    function Player.White.clearSelectedObjects() selected={} end
+    menu["Seleccionar mi mazo"]("White")
+    assert(#selected==2 and selected[1]==lower and selected[2]==upper)
+    assert(onPlayerAction(Player.White,Player.Action.PickUp,selected))
+    assert(not tryObjectEnterContainer(upper,lower))
+    assert(upper.p.y>lower.p.y and not upper.locked and not lower.locked)
+    onLoad(onSave())
+    upper.shuffle()
+    assert(lower.contents[1]==second)
+    local drawn=lower.takeObject({index=0,position={x=29,y=1,z=0},rotation={x=0,y=0,z=0}})
+    assert(onSave().arms[alice].up==first.getGUID() and drawn==second and not drawn.use_hands)
+    remove(e)
+    onLoad(onSave())
+    arm(upper,"Blue")
+    assert(msg:find("Ya usaste") and #chat==2 and not onSave().arms[bob].down)
+    scene={}
+    local old={x=0,z=0,y=1,step=0.053,cards={}}
+    local list={}
+    for i,id in ipairs({"2H","3D","4S","5C"}) do
+        local o=enable(card(id,0,true))
+        o.setVectorLines=function() end
+        o.getVectorLines=function() return {} end
+        list[i]=o
+        old.cards[i]={guid=o.getGUID(),up=i%2==0,grid=true,snap=true,hands=true}
+    end
+    onLoad({version=1,groups={},piles={old},ink={["3D"]={{{x=1,z=0},{x=2,z=0}}}}})
+    arm(list[1],"White")
+    r=onSave().arms[alice]
+    assert(not r.failed and not pile() and #scene==2,msg)
+    assert(onSave().ink[list[2].getGUID()..":3D"])
+    upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(r.up)
+    assert(upper.contents[1]==list[1] and upper.contents[2]==list[3])
+    assert(lower.contents[1]==list[2] and lower.contents[2]==list[4])
+    print("Native split piles and account limits passed")
+end

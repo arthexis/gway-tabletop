@@ -654,33 +654,40 @@ they belong to a valid Amarre. Its cards are Materiales, including exactly
 one hidden Material (Misterio). Contact alone never creates an Amarre.
 Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
 
-In a separate save, box-select the adopted face-down deck, then use the
-table menu **Preparar mazo del Tomo**. Leave the area to its right clear.
-Wait for completion before saving or interacting. The script takes the
-original cards in index order, including the last [remainder](https://api.tabletopsimulator.com/object/#takeobject),
-and locks them as a physical stack. It never spawns a duplicate. This is
-a custom pile. Use its top card menu for draws, reveals and shuffles.
-Native deal, deck search and drag-to-merge are outside this mode.
+In a **separate saved copy**, sit at a player color and box-select one
+resting, face-down, adopted standard deck. In the table menu choose **Armar
+el Mazo**. This initial Suerte registers the existing Deck in place. Each
+Steam account can use it once per saved game, even after switching seats,
+losing the deck or reloading. A shared menu cannot hide it per player.
+Repeat attempts get a private refusal. No Steam identity means no registration.
+Use physically distinct adopted cards with unique GUIDs.
 
-- **Draw Hand** is available to the seated player invoking it. Count cards
-  across that player's hands and [deal](https://api.tabletopsimulator.com/object/#deal)
-  one at a time to the first hand zone until five. A visible top, including
-  a temporary reveal, stops the draw without skipping it. Wait for each
-  delivery to finish before saving. Other operations require the host.
-- **Revelar carta superior** turns the actual top card over temporarily.
-  **Extraer superior** and **Extraer fondo** preserve the drawn orientation.
-- **Barajar** clears a temporary reveal, shuffles the face-down cards and
-  places permanent face-up inserts at the bottom. Pending a rule for ties,
-  these retain their pre-shuffle relative order. Buried cards show backs
-  until exposed. **Extraer cartas boca arriba** separates all visible
-  entries including the temporary reveal in original order to the right,
-  as one loose card or a face-up Tomo pile. Clear that area between draws.
-- For one selected Ofrenda use **Insertar Ofrenda**, then ping the target
-  pile with Tab. For an Amarre use **Devolver amarre** on a Material.
-  Number the displayed list from 1. Type `!orden 231` for Material 2 on
-  top, then 3, then 1. Supply every index exactly once, then ping the target
-  pile. The Amarre dissolves on success. This explicit gesture replaces
-  dragging locked cards. Insertion covers any temporary reveal.
-- Test on Windows before relying on collision, Tab targeting, button
-  bindings, shuffle hotkeys, ink and save/reload behavior. Use the menu
-  if the native shuffle key is unavailable on the locked top card.
+- Draw, pick up, move and shuffle the face-down Deck using TTS controls.
+  Keep the face-up lower lane separate when shuffling. Its cards retain
+  their relative order. Take the upper deck off to access or separate the
+  lower one. Native decks have no scripted temporary reveal or bulk
+  extraction menu. Native drawing does not enforce a hand size.
+- Choose **Seleccionar mi mazo** and move the resulting native selection
+  together. The bottom also uses [sticky](https://api.tabletopsimulator.com/object/).
+  Sticky is directional. Lifting only the top is not a promise of joint
+  movement. Never press G to combine the lanes. Do not split or clone them,
+  edit GUIDs or manually merge foreign cards.
+- Host: use **Devolver amarre** on a Material, enter e.g. `!orden 312`
+  for three cards and ping a registered lane with Tab. Use **Insertar
+  Ofrenda** for a selected visible single. The host can return registered
+  cards to their matching account, or unassigned cards to their own pair.
+  The face-down Misterio goes above the hidden deck and visible Materiales
+  go above the visible deck in the specified relative order. The pair
+  restacks. A lone card replaces a depleted deck via TTS remainder.
+  No empty proxy is created. Keep the original save for recovery.
+- Legacy locked pile: save a separate backup first. Resolve a pending
+  temporary reveal with the old extraction menu. Select only the top and
+  choose **Armar el Mazo**. This consumes the same once-per-game use.
+  Keep the area clear and wait for the announcement before saving or
+  interacting. Conversion reuses originals with putObject and checks actual
+  member order. If interrupted, stop without saving and reload the backup.
+  Old controls apply only to unconverted saves.
+- Physical checks pending: try two seated accounts, native drag, shuffle,
+  deal, hand privacy, insertion order, Sticky versus selected movement,
+  single-card remainder GUIDs, migration of ink and save/reload. The engine
+  can override scripts and saved games are trusted. Use a test copy.
