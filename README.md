@@ -515,6 +515,11 @@ and locks them as a physical stack. It never spawns a duplicate. This is
 a custom pile. Use its top card menu for draws, reveals and shuffles.
 Native deal, deck search and drag-to-merge are outside this mode.
 
+- **Draw Hand** is available to the seated player invoking it. Count cards
+  across that player's hands and [deal](https://api.tabletopsimulator.com/object/#deal)
+  one at a time to the first hand zone until five. A visible top, including
+  a temporary reveal, stops the draw without skipping it. Wait for each
+  delivery to finish before saving. Other operations require the host.
 - **Revelar carta superior** turns the actual top card over temporarily.
   **Extraer superior** and **Extraer fondo** preserve the drawn orientation.
 - **Barajar** clears a temporary reveal, shuffles the face-down cards and

@@ -48,7 +48,7 @@ end
 -- Store strokes by logical identity, never by a transient TTS GUID.
 local piles,stacked,loading={},{},false
 -- Only public cards get a return point. Never infer it from a private hand.
-local revealed={}
+local revealed,dealing={},nil
 local function remember(o)
     if not publicTable(o) then return end
     local p=o.getPosition()
@@ -62,6 +62,7 @@ local function anchor(o)
 end
 
 local function reconcile(o)
+    if dealing and dealing.guid==o.getGUID() then return end
     if o.type~="Card" or o.spawning or o.held_by_color or not identity(o.getGMNotes()) then return end
     local a=anchor(o)
     if a then
@@ -444,7 +445,8 @@ end
 local function stackPos(p,i)
     return {x=p.x,y=p.y+(#p.cards-i)*p.step,z=p.z}
 end
-local function stackValid(p)
+local function stackValid(p,internal)
+    if dealing and not internal then return false end
     local seen=inventory()
     for i,m in ipairs(p.cards) do
         local o=getObjectFromGUID(m.guid)
@@ -517,6 +519,67 @@ local function extract(p,color,which)
     render(p)
 end
 
+local function handSize(player)
+    local n=0
+    for index=1,player.getHandCount() do
+        for _,o in ipairs(player.getHandObjects(index)) do
+            if o.type=="Card" then n=n+1
+            elseif o.type=="Deck" then n=n+o.getQuantity() end
+        end
+    end
+    return n
+end
+
+-- Draw Hand is the only non-host action. Resolve the caller from the menu,
+-- never from chat arguments. Confirm each arrival before drawing another.
+local function drawHand(p,color)
+    local player=Player[color]
+    if not player or not player.seated or player.getHandCount()<1 then return end
+    if dealing or not stackValid(p) then return printToColor("Mazo no disponible.",color) end
+    local token={seat=player.steam_id}
+    dealing=token
+    local limit=math.max(0,5-handSize(player))
+    local function finish(reason)
+        if dealing~=token then return end
+        dealing=nil
+        if reason then printToColor(reason,color) end
+    end
+    local function step()
+        if dealing~=token then return end
+        if not player.seated or player.steam_id~=token.seat or player.getHandCount()<1 then return finish() end
+        if limit<=0 or handSize(player)>=5 then return finish() end
+        if #p.cards==0 then return finish("Mazo agotado.") end
+        if not stackValid(p,true) then return finish("Revisa el mazo.") end
+        local m=p.cards[1]
+        local o=getObjectFromGUID(m.guid)
+        if exposed(p,m) or not o.is_face_down or anchor(o) then
+            return finish("La carta superior está visible. Robo detenido.")
+        end
+        limit=limit-1
+        token.guid=m.guid
+        table.remove(p.cards,1)
+        stacked[m.guid]=nil
+        eraseDisplay(o)
+        o.clearContextMenu()
+        o.interactable=true
+        o.use_grid,o.use_snap_points,o.use_hands=m.grid,m.snap,true
+        o.setLock(false)
+        local ok=pcall(o.deal,1,color,1)
+        render(p)
+        local function confirm(left)
+            if dealing~=token then return end
+            if not player.seated or player.steam_id~=token.seat or player.getHandCount()<1 then return finish() end
+            for _,held in ipairs(player.getHandObjects(1)) do
+                if held==o then return step() end
+            end
+            if not ok or left==0 then return finish("Robo sin confirmar. Revisa la mesa.") end
+            Wait.frames(function() confirm(left-1) end,3)
+        end
+        Wait.frames(function() confirm(60) end,3)
+    end
+    step()
+end
+
 render=function(p)
     if #p.cards==0 then
         for i,v in ipairs(piles) do if v==p then table.remove(piles,i) break end end
@@ -549,6 +612,7 @@ render=function(p)
     if not exposed(p,p.cards[1]) then
         option("Revelar carta superior",function() p.reveal=p.cards[1].guid render(p) end)
     end
+    top.addContextMenuItem("Draw Hand",function(color) drawHand(p,color) end)
     option("Barajar",function() shuffle(p) end)
     option("Extraer superior",function(c) extract(p,c,"top") end)
     option("Extraer fondo",function(c) extract(p,c,"bottom") end)
@@ -855,7 +919,7 @@ function onObjectDrop(color,o)
     if loading or not color or not Player[color] or not Player[color].host or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
-    if owner[guid] or stacked[guid] then return end
+    if owner[guid] or stacked[guid] or (dealing and dealing.guid==guid) then return end
     local token={}
     drops[guid]=token
     local function settle(n)
@@ -965,7 +1029,7 @@ function onLoad(saved)
     ink,shown,pen,ticks={},{},nil,0
     piles,stacked,loading={},{},false
     drops={}
-    revealed={}
+    revealed,dealing={},nil
     for _,o in ipairs(getObjects()) do
         if o.type=="Block" and o.getGMNotes()==fxTag then o.destruct() end
     end

@@ -430,3 +430,43 @@ assert(#generated==2 and root.locked and status():find("Máscara"))
 act(root,"Revelar Misterio")
 assert(not root.locked)
 print("Unseated creator passed")
+
+-- Draw Hand must use the invoking non-host's hand, never White's.
+Player.Blue.seated=true
+Player.Blue.steam_id="blue-seat"
+function Player.White.getHandObjects() error("wrong destination") end
+function printToColor(text,color) assert(color=="Blue" or color=="White") msg=text end
+local function drawCase(have,size,block,temporary,want)
+    scene,hand={},{}
+    local list={}
+    for i=1,size do
+        local o=card((i+1).."C",0,true)
+        function o.deal(n,color,index)
+            assert(n==1 and color=="Blue" and index==1 and o.use_hands and not o.locked)
+            Wait.frames(function() table.insert(hand,o) end,1)
+        end
+        list[i]={guid=o.getGUID(),up=not temporary and block==i,grid=true,snap=true,hands=true}
+    end
+    for i=1,have do table.insert(hand,{type="Card"}) end
+    local p={x=0,y=1,z=0,step=0.06,cards=list}
+    if temporary then p.reveal=list[1].guid end
+    onLoad({version=1,groups={},piles={p}})
+    local top=at(1)
+    msg=nil
+    top.menu["Draw Hand"]("Blue")
+    if #queue>0 and pile() then at(1).menu["Draw Hand"]("Blue") end
+    drain()
+    assert(#hand==have+want)
+    assert((pile() and #pile().cards or 0)==size-want)
+    if block then assert(msg:find("visible") and at(1)==scene[block]) end
+    for i=1,want do assert(hand[have+i]==scene[i]) end
+end
+drawCase(0,7,nil,false,5)
+drawCase(3,4,nil,false,2)
+drawCase(5,2,nil,false,0)
+drawCase(6,2,nil,false,0)
+drawCase(0,2,nil,false,2)
+drawCase(0,3,1,true,0)
+drawCase(0,3,1,false,0)
+drawCase(0,4,3,false,2)
+print("Draw Hand passed")
