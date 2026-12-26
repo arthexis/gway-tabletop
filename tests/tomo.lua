@@ -1,3 +1,5 @@
+local chat={}
+function printToAll(line) table.insert(chat,line) end
 local scene,selected,menu,msg,hand={},{},{},nil,{}
 Player={White={host=true,color="White"},Blue={host=false,color="Blue"}}
 function Player.getAvailableColors() return {"Blue"} end
@@ -519,3 +521,96 @@ drawCase(0,3,1,true,0)
 drawCase(0,3,1,false,0)
 drawCase(0,4,3,false,2)
 print("Draw Hand passed")
+
+-- Only a completed Pase from hand/deck to a public Ofrenda gets a name.
+assert(#chat==1 and chat[1]=="White: Hacer una Ofrenda")
+chat={}
+scene,hand={},{}
+Player.White.seated=true
+Player.White.steam_id="white-seat"
+Player.White.steam_name="Rafael"
+Player.Blue.steam_name="Azul"
+Player.Action.PickUp=6
+onLoad("")
+menu["Nombre del personaje"]("White")
+dialog("Aristóteles Palimpsesto III","White")
+onLoad(onSave())
+local offer=card("8C",0)
+local function fromHandToTable(o,color)
+    hand={o}
+    onPlayerAction(Player[color],Player.Action.PickUp,{o})
+    hand={}
+    onObjectPickUp(color,o)
+    onObjectDrop(color,o)
+end
+offer.resting=false
+fromHandToTable(offer,"White")
+table.remove(queue,1)()
+assert(#chat==0)
+offer.resting=true
+onObjectDrop("White",offer)
+drain()
+assert(#chat==1 and chat[1]=="Aristóteles Palimpsesto III: Hacer una Ofrenda → Ocho de Hilos")
+onObjectPickUp("White",offer)
+onObjectDrop("White",offer)
+drain()
+onLoad(onSave())
+drain()
+assert(#chat==1)
+local blue=card("2D",20)
+fromHandToTable(blue,"Blue")
+drain()
+assert(#chat==2 and chat[2]=="Azul: Hacer una Ofrenda → Dos de Velos")
+local hidden=card("KD",2,true)
+fromHandToTable(hidden,"White")
+drain()
+assert(hidden.locked and #chat==2)
+act(hidden,"Revelar Misterio")
+drain()
+assert(#chat==2)
+local private=card("QH",40)
+fromHandToTable(private,"Blue")
+hand={private}
+drain()
+assert(#chat==2)
+hand={}
+local direct=card("AS",60)
+onObjectLeaveContainer({type="Deck"},direct)
+onObjectPickUp("White",direct)
+onObjectDrop("White",direct)
+drain()
+assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Hacer una Ofrenda → As de Daga")
+local cancelled=card("3D",80)
+fromHandToTable(cancelled,"Blue")
+onObjectEnterContainer({type="Deck"},cancelled)
+drain()
+assert(#chat==3)
+local pass=card("5S",100)
+fromHandToTable(pass,"White")
+onLoad(onSave())
+drain()
+assert(#chat==3)
+local drawn=card("JC",120,true)
+local pileData={x=120,y=1,z=0,step=0.06,cards={{guid=drawn.getGUID(),up=false,grid=true,snap=true,hands=true}}}
+onLoad({version=1,groups={},piles={pileData}})
+act(drawn,"Extraer superior")
+assert(#chat==3)
+drain()
+assert(#chat==4 and chat[4]=="Rafael: Hacer una Ofrenda")
+pileData.cards[1].up=true
+onLoad({version=1,groups={},piles={pileData}})
+act(drawn,"Extraer superior")
+drain()
+assert(#chat==5 and chat[5]=="Rafael: Hacer una Ofrenda → Jota de Hilos")
+local groupA,groupB=card("2H",180),card("3H",200)
+hand={groupA,groupB}
+onPlayerAction(Player.Blue,Player.Action.PickUp,hand)
+hand={}
+for _,o in ipairs({groupA,groupB}) do onObjectPickUp("Blue",o) onObjectDrop("Blue",o) end
+drain()
+assert(#chat==5)
+local turned=card("10H",250,true)
+fromHandToTable(turned,"White")
+drain()
+assert(not turned.is_face_down and #chat==6 and chat[6]=="Rafael: Hacer una Ofrenda → Diez de Copas")
+print("Tomo public action log passed")

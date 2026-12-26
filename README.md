@@ -471,6 +471,19 @@ and Poker AD as AV (As de Velo). A counts 1, J/Q/K count 11/12/13,
 number cards count their rank and jokers count zero. A Misterio contributes
 nothing and only displays as Misterio. Physical Windows checks remain pending.
 
+### Pases y Suertes
+
+A Pase moves one card. A Suerte moves several. Only the agreed action
+**Hacer una Ofrenda** currently posts to public chat. A card must settle
+directly from a hand or deck as a public Ofrenda. Repositioning an existing
+Ofrenda, dealing to a hand, forming an Amarre and loading a save are silent.
+
+Use **Nombre del personaje** to set your public character name. Clear it
+to use your public Steam name. If neither is available, the seat color is
+used. Only a publicly face-up card contributes a face to the message.
+For example, `Aristóteles Palimpsesto III: Hacer una Ofrenda → Ocho de Hilos`.
+Aces keep the established singular suit, as in As de Daga.
+
 ### Nombrar Amarre
 
 Right-click any Material and choose **Nombrar Amarre** as host. The

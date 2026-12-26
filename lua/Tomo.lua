@@ -156,7 +156,106 @@ function onScriptingButtonUp(index,color)
     if index==1 and pen and color==pen.color then pen=nil end
 end
 
-function onObjectPickUp(_,o)
+-- Only completed actions with an agreed public name may reach chat.
+-- Internal tokens are not serialized and never contain a rank or hand data.
+local vocabulary={Pase={offering="Hacer una Ofrenda"},Suerte={}}
+local origins={}
+local characters={}
+local rankNames={A="As",["2"]="Dos",["3"]="Tres",["4"]="Cuatro",["5"]="Cinco",
+    ["6"]="Seis",["7"]="Siete",["8"]="Ocho",["9"]="Nueve",["10"]="Diez",
+    J="Jota",Q="Reina",K="Rey"}
+local function publicFace(o)
+    if o.is_face_down or not publicTable(o) then return nil end
+    local id=identity(o.getGMNotes())
+    if not id then return nil end
+    if id:match("^JOKER_") then return "Joker" end
+    local r=id:sub(1,-2)
+    return rankNames[r].." de "..suits[id:sub(-1)]..(r=="A" and "" or "s")
+end
+
+local function displayName(color)
+    local player=Player[color]
+    local name=characters[player.steam_id] or player.steam_name
+    if type(name)~="string" then return color end
+    name=name:gsub("[%c%[%]<>]",""):match("^ *(.-) *$")
+    return name~="" and name or color
+end
+
+local function announce(move,destination,o)
+    local kind=move.count==1 and "Pase" or "Suerte"
+    local label=vocabulary[kind][destination]
+    if label and not move.sent then
+        move.sent=true
+        local face=publicFace(o)
+        printToAll(move.actor..": "..label..(face and " → "..face or ""))
+    end
+end
+
+local function startMove(o,source,color,count)
+    if loading or o.type~="Card" or not identity(o.getGMNotes()) or owner[o.getGUID()]
+        or stacked[o.getGUID()] or (dealing and dealing.guid==o.getGUID()) then return end
+    origins[o]={source=source,color=color,count=count or 1,actor=color and displayName(color)}
+end
+
+local function fromHand(o,color,count)
+    if o.type~="Card" or anchor(o) then return end
+    for _,seat in ipairs(Player.getAvailableColors()) do
+        for i=1,Player[seat].getHandCount() do
+            for _,held in ipairs(Player[seat].getHandObjects(i)) do
+                if held==o then startMove(o,"hand",color,count) return end
+            end
+        end
+    end
+end
+
+function onObjectLeaveZone(zone,o)
+    if (zone.type=="Hand" or zone.type=="HandTrigger") and o.held_by_color
+        and not origins[o] and not anchor(o) then startMove(o,"hand",o.held_by_color) end
+end
+
+function onObjectLeaveContainer(container,o)
+    if container.type~="Deck" or loading then return end
+    startMove(o,"deck",o.held_by_color)
+    local move=origins[o]
+    if move then Wait.frames(function()
+        if origins[o]==move and not o.isDestroyed() and not o.held_by_color and not drops[o.getGUID()] then origins[o]=nil end
+    end,3) end
+end
+
+function onObjectEnterContainer(_,o)
+    origins[o]=nil
+    drops[o.getGUID()]=nil
+end
+
+local function completedOffering(o,color)
+    local move=origins[o]
+    origins[o]=nil
+    if not move or (move.color and move.color~=color) or not Player[color] then return end
+    if (move.source=="deck" or move.source=="hand") and publicTable(o) and not o.getLock()
+        and not owner[o.getGUID()] and not stacked[o.getGUID()] and not o.held_by_color then
+        move.color=color
+        move.actor=move.actor or displayName(color)
+        announce(move,"offering",o)
+    end
+end
+
+-- Scripted placement and auto-reveal need a final physics check.
+local function awaitPlacement(o,color)
+    local move=origins[o]
+    if move then move.scripted=true end
+    local function check(n)
+        if not move or origins[o]~=move then return end
+        if o.isDestroyed() or o.held_by_color or n==0 then origins[o]=nil return end
+        if o.resting and not o.spawning then return completedOffering(o,color) end
+        Wait.frames(function() check(n-1) end,2)
+    end
+    Wait.frames(function() check(90) end,2)
+end
+
+function onObjectPickUp(color,o)
+    if drops[o.getGUID()] or (origins[o] and origins[o].scripted) then origins[o]=nil end
+    if not origins[o] then fromHand(o,color,1) end
+    if origins[o] and not origins[o].color then origins[o].color,origins[o].actor=color,displayName(color) end
     drops[o.getGUID()]=nil
     eraseDisplay(o)
 end
@@ -166,7 +265,7 @@ function onObjectEnterZone(_,o)
         if not o.isDestroyed() and not stacked[o.getGUID()] then reconcile(o) end
     end,2) end
 end
-function onObjectDestroy(o) shown[o]=nil if pen and pen.card==o then pen=nil end end
+function onObjectDestroy(o) origins[o]=nil shown[o]=nil if pen and pen.card==o then pen=nil end end
 
 local releaseExposed
 function onUpdate()
@@ -412,6 +511,19 @@ local function plainName(value)
     return value
 end
 
+local function nameCharacter(color)
+    local p=Player[color]
+    local key=p.steam_id
+    if not p.seated or not key or key=="" then return end
+    p.showInputDialog("Nombre público del personaje. Vacío para usar el de Steam.",
+        characters[key] or "",function(value,caller)
+            if caller~=color or not p.seated or p.steam_id~=key then return end
+            local name=plainName(value)
+            if not name then return printToColor("Nombre no válido.",color) end
+            characters[key]=name~="" and name or nil
+        end)
+end
+
 local function clearLabel(g)
     local o=getObjectFromGUID(g.items[2].guid)
     if not o or o.type~="Card" then return end
@@ -573,7 +685,11 @@ local function extract(p,color,which)
     if rest[1]~=p.cards[1] then p.reveal=nil end
     p.cards=rest
     local q={x=p.x+5,y=p.y,z=p.z,step=p.step,cards=out}
-    if #out==1 then loose(out[1],stackPos(q,1),out[1].up)
+    if #out==1 then
+        loose(out[1],stackPos(q,1),out[1].up)
+        local o=getObjectFromGUID(out[1].guid)
+        startMove(o,"deck",color)
+        awaitPlacement(o,color)
     else table.insert(piles,q) render(q) end
     render(p)
 end
@@ -691,6 +807,9 @@ function onObjectRandomize(o,color)
 end
 
 function onPlayerAction(player,action,targets)
+    if action==Player.Action.PickUp then
+        for _,o in ipairs(targets) do fromHand(o,player.color,#targets) end
+    end
     for _,o in ipairs(targets) do
         local guid=o.getGUID()
         local flip=action==Player.Action.FlipOver or action==Player.Action.FlipIncrementalLeft
@@ -979,31 +1098,36 @@ local function form(color,root)
 end
 
 function onObjectDrop(color,o)
-    if loading or not color or not Player[color] or not Player[color].host or o.type~="Card" or
+    if loading or not color or not Player[color] or (not Player[color].host and not origins[o]) or o.type~="Card" or
         not identity(o.getGMNotes()) then return end
     local guid=o.getGUID()
-    if owner[guid] or stacked[guid] or (dealing and dealing.guid==guid) then return end
+    if owner[guid] or stacked[guid] or (dealing and dealing.guid==guid) or (origins[o] and origins[o].scripted) then return end
     local token={}
     drops[guid]=token
     local function settle(n)
         if drops[guid]~=token then return end
         if getObjectFromGUID(guid)~=o or o.held_by_color or owner[guid]
-            or stacked[guid] or loading then drops[guid]=nil return end
+            or stacked[guid] or loading then drops[guid],origins[o]=nil,nil return end
         if not o.resting or o.spawning then
             if n>0 then return Wait.frames(function() settle(n-1) end,2) end
-            drops[guid]=nil
+            drops[guid],origins[o]=nil,nil
             return printToColor("La carta no se estabilizó.",color)
         end
         drops[guid]=nil
-        if not publicTable(o) then return reconcile(o) end
-        if o.getLock() then return end
-        if anchor(o) or not o.is_face_down then return reconcile(o) end
+        if not publicTable(o) or o.getLock() then origins[o]=nil return reconcile(o) end
+        if not Player[color].host then return completedOffering(o,color) end
+        if anchor(o) or not o.is_face_down then
+            reconcile(o)
+            return completedOffering(o,color)
+        end
         form(color,o)
         if not owner[guid] and o.is_face_down and publicTable(o) then
             o.setRotation({x=0,y=o.getRotation().y,z=0})
             remember(o)
             printToColor("La carta colocada se revela como Ofrenda.",color)
+            if origins[o] then return awaitPlacement(o,color) end
         end
+        completedOffering(o,color)
     end
     Wait.frames(function() settle(90) end,2)
 end
@@ -1068,7 +1192,7 @@ local function restorePiles(saved)
 end
 
 function onSave()
-    return JSON.encode({version=1,groups=groups,ink=ink,piles=piles,revealed=revealed})
+    return JSON.encode({version=1,groups=groups,ink=ink,piles=piles,revealed=revealed,characters=characters})
 end
 
 local function validSave(data)
@@ -1091,17 +1215,21 @@ function onLoad(saved)
     groups,owner,pending={},{},nil
     ink,shown,pen,ticks={},{},nil,0
     piles,stacked,loading={},{},false
-    drops={}
+    drops,origins,characters={},{},{}
     revealed,dealing={},nil
     for _,o in ipairs(getObjects()) do
         if o.type=="Block" and o.getGMNotes()==fxTag then o.destruct() end
     end
+    addContextMenuItem("Nombre del personaje",nameCharacter)
     addContextMenuItem("Estado del Tomo",status)
     addContextMenuItem("Preparar mazo del Tomo",importDeck)
     addContextMenuItem("Insertar Ofrenda",returnOne)
     if not saved or saved=="" then return end
     local ok,data=pcall(JSON.decode,saved)
     if not ok or not validSave(data) then return end
+    if type(data.characters)=="table" then
+        for id,name in pairs(data.characters) do characters[id]=plainName(name) end
+    end
     if type(data.revealed)=="table" then revealed=data.revealed end
     if type(data.ink)=="table" then ink=data.ink end
     for _,g in ipairs(data.groups) do
