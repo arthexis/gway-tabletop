@@ -3,6 +3,60 @@
 Local Python and Lua bridge for Tabletop Simulator and GWay MCP.
 [Roadmap and acceptance criteria](https://github.com/arthexis/gway-tabletop/issues/1).
 
+## Local Global updater (Windows, Python 3.11+ and Git)
+
+Use a trusted checkout after review. Save a separate **local JSON** copy of
+the live table first. Finish any hand. Close the in-game editor after saving
+all edits, external editor plug-ins and bridge clients. Keep the copy open.
+Do not move objects or change tables during the check. Save & Play reloads
+the last save and discards unsaved changes.
+
+From the checkout in PowerShell, fetch the pinned source objects if needed.
+This does not switch branches. Do not run unreviewed PR code.
+
+```powershell
+git fetch origin refs/pull/10/head refs/pull/12/head
+$save = Read-Host 'Full path of your local TS_Save_#.json copy (without quotes)'
+py -3 tabletop.py update-global --save "$save" --to tomo --dry-run
+```
+
+Verify the table name, save path, commit and SHA-256 against the reviewed
+[manifest](tabletop.py). The default is dry-run. To update, use the following.
+
+```powershell
+py -3 tabletop.py update-global --save "$save" --to tomo --apply
+```
+
+1. At the NOW prompt, use TTS Save Game to overwrite that same copy within
+   120 seconds. Wait for the private script backup under
+   `$HOME\.gway-tabletop\backups`. It includes object scripts and XML and
+   should stay private. Keep your original game save separately.
+2. Recheck the table and confirm no pending edits. Type the exact
+   `SAVED CLEAN ...` phrase shown in the local terminal, or cancel.
+3. Wait for verified readback. Check the TTS console and table before saving
+   the updated copy. If reload is unverified, inspect TTS and the original
+   save before retrying. No automatic retry or restore occurs.
+
+Use `--to poker` for the pinned Poker update. The tool accepts only known
+Poker or Tomo source digests, with CRLF normalized for source identification.
+It rejects customized Lua, pending differences in scripts or XML, active
+Poker saves, and Tomo-to-Poker conversion. It checks the saved
+[top-level objects](https://kb.tabletopsimulator.com/custom-content/save-file-format/)
+against the complete live script list. Unusual scripted containers can
+therefore stop the update. It never writes the save file directly.
+
+The [External Editor API](https://api.tabletopsimulator.com/externaleditorapi/)
+uses loopback 39999 and callback 39998, shared with the bridge. Only requests
+0 and 1 are sent. Save & Play lists only Global with its unchanged XML.
+The callback and a fresh read must both match the complete expected snapshot.
+TTS supplies no authenticated session ID, editor dirty flag, unique table
+ID, correlated request ID or atomic compare-and-swap. An observed save event
+plus a changed selected file helps identify the table but cannot disambiguate
+identical sessions or invisible editor buffers. Stop on doubt. Keep both
+ports private on a trusted machine. Never forward them or publish this
+command as an MCP tool. A future integration could offer read-only version
+comparison and leave explicit confirmation and reload on the host.
+
 ## P5.1 · Use the built-in poker deck (experimental)
 
 No Python, image downloads or custom textures are needed to create this
@@ -432,57 +486,3 @@ Artist identities, individual effects, bonus triggers and seasonal abilities
 are not assigned. Effect is displayed as a budget only. Gold is tracked
 without a spending rule. P6 tests gameplay infrastructure and replay, not
 final card balance.
-
-## Local Global updater (Windows, Python 3.11+ and Git)
-
-Use a trusted checkout after review. Save a separate **local JSON** copy of
-the live table first. Finish any hand. Close the in-game editor after saving
-all edits, external editor plug-ins and bridge clients. Keep the copy open.
-Do not move objects or change tables during the check. Save & Play reloads
-the last save and discards unsaved changes.
-
-From the checkout in PowerShell, fetch the pinned source objects if needed.
-This does not switch branches. Do not run unreviewed PR code.
-
-```powershell
-git fetch origin refs/pull/10/head refs/pull/12/head
-$save = Read-Host 'Full path of your local TS_Save_#.json copy (without quotes)'
-py -3 tabletop.py update-global --save "$save" --to tomo --dry-run
-```
-
-Verify the table name, save path, commit and SHA-256 against the reviewed
-[manifest](tabletop.py). The default is dry-run. To update, use the following.
-
-```powershell
-py -3 tabletop.py update-global --save "$save" --to tomo --apply
-```
-
-1. At the NOW prompt, use TTS Save Game to overwrite that same copy within
-   120 seconds. Wait for the private script backup under
-   `$HOME\.gway-tabletop\backups`. It includes object scripts and XML and
-   should stay private. Keep your original game save separately.
-2. Recheck the table and confirm no pending edits. Type the exact
-   `SAVED CLEAN ...` phrase shown in the local terminal, or cancel.
-3. Wait for verified readback. Check the TTS console and table before saving
-   the updated copy. If reload is unverified, inspect TTS and the original
-   save before retrying. No automatic retry or restore occurs.
-
-Use `--to poker` for the pinned Poker update. The tool accepts only known
-Poker or Tomo source digests, with CRLF normalized for source identification.
-It rejects customized Lua, pending differences in scripts or XML, active
-Poker saves, and Tomo-to-Poker conversion. It checks the saved
-[top-level objects](https://kb.tabletopsimulator.com/custom-content/save-file-format/)
-against the complete live script list. Unusual scripted containers can
-therefore stop the update. It never writes the save file directly.
-
-The [External Editor API](https://api.tabletopsimulator.com/externaleditorapi/)
-uses loopback 39999 and callback 39998, shared with the bridge. Only requests
-0 and 1 are sent. Save & Play lists only Global with its unchanged XML.
-The callback and a fresh read must both match the complete expected snapshot.
-TTS supplies no authenticated session ID, editor dirty flag, unique table
-ID, correlated request ID or atomic compare-and-swap. An observed save event
-plus a changed selected file helps identify the table but cannot disambiguate
-identical sessions or invisible editor buffers. Stop on doubt. Keep both
-ports private on a trusted machine. Never forward them or publish this
-command as an MCP tool. A future integration could offer read-only version
-comparison and leave explicit confirmation and reload on the host.
