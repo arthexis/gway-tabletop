@@ -353,12 +353,16 @@ for _,invalid in ipairs({"<b>Nombre</b>","[ff0000]","dos\nfilas",string.rep("x",
     dialog(invalid,"White")
     assert(onSave().groups[1].name=="Luz")
 end
-dialog("  Máscara de otoño  ","White")
+dialog(string.rep("★",32),"White")
+assert(onSave().groups[1].name==string.rep("★",32))
+dialog(string.rep("★",33),"White")
+assert(onSave().groups[1].name==string.rep("★",32))
+dialog("  Máscara de otoño ♠♣♥♦★  ","White")
 local function label()
     assert(#mystery.getButtons()==0 and #v.getButtons()+#w.getButtons()==1)
     local carrier=#v.getButtons()==1 and v or w
     local button=carrier.getButtons()[1]
-    assert(button.label=="Máscara de otoño" and button.width==0 and button.height==0)
+    assert(button.label=="Máscara de otoño ♠♣♥♦★" and button.tooltip==button.label and button.width==0 and button.height==0)
     return carrier.p.x+button.position.x,carrier.p.z+button.position.z
 end
 local x,z=label()
@@ -366,6 +370,8 @@ assert(x==92 and z>1.5 and status():find("Máscara de otoño"))
 local pawn=generated[1]
 assert(#generated==1 and pawn.locked and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
 onLoad(onSave())
+assert(onSave().groups[1].name=="Máscara de otoño ♠♣♥♦★")
+assert(check(w):find("Poder: 13 ",1,true))
 assert(#generated==1 and not pawn.removed and #effects==8 and pulses==1)
 act(w,"Mover amarre")
 onPlayerPing(Player.White,{x=122,z=20})

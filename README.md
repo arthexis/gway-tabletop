@@ -497,7 +497,12 @@ Right-click any Material and choose **Nombrar Amarre** as host. The
 [dialog](https://api.tabletopsimulator.com/player/instance/#showinputdialog)
 starts with the current name. Enter up to 32 letters (including Spanish
 accents), digits, spaces or simple punctuation. Leave it blank to remove
-the public label. It follows the group along its outer edge, clear of the
+the public label. The five literal UTF-8 symbols **♠ ♣ ♥ ♦ ★** are also
+accepted, one character each. They carry no scoring meaning. The saved
+name is passed unchanged to the [label and tooltip](https://api.tabletopsimulator.com/object/#createbutton).
+TTS does not guarantee glyph coverage or hover behavior on a zero-size
+button. Check both on Windows after reload. If a symbol is missing, use
+Daga, Hilo, Copa, Velo or Estrella in the name instead. The label follows the group along its outer edge, clear of the
 pawn, and disappears on dissolution. It never changes card names or ink.
 
 ### Máscara

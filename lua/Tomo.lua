@@ -508,11 +508,15 @@ end
 -- the rendering; the name belongs exclusively to the Amarre in saved state.
 function tomoGroupLabel() end
 
-local function plainName(value)
-    if type(value)~="string" or #value>64 then return nil end
+local glyphs={"♠","♣","♥","♦","★"}
+local function plainName(value,allowGlyphs)
+    if type(value)~="string" or #value>96 then return nil end
     value=value:match("^ *(.-) *$")
     local ascii=value
-    for letter in ("ÁÉÍÓÚÜÑáéíóúüñ"):gmatch("..") do
+    if allowGlyphs then
+        for _,glyph in ipairs(glyphs) do ascii=ascii:gsub(glyph,"x") end
+    end
+    for _,letter in ipairs({"Á","É","Í","Ó","Ú","Ü","Ñ","á","é","í","ó","ú","ü","ñ"}) do
         ascii=ascii:gsub(letter,"a")
     end
     if #ascii>32 or ascii:find("[^a-zA-Z0-9 .,'%-]") then return nil end
@@ -557,7 +561,7 @@ local function labelGroup(g)
     end
     local card=cards[2]
     local p=card.positionToLocal({x=(left+right)/2,y=top+0.25,z=back+0.65})
-    card.createButton({click_function="tomoGroupLabel",label=g.name,width=0,height=0,
+    card.createButton({click_function="tomoGroupLabel",label=g.name,tooltip=g.name,width=0,height=0,
         position=p,rotation={0,-card.getRotation().y,0},font_size=145,
         font_color={1,0.92,0.57,1}})
 end
@@ -568,7 +572,7 @@ local function nameGroup(g,color)
         g.name or "",function(value,caller)
             if caller~=color or not Player[color].host or Player[color].steam_id~=actor
                 or owner[g.items[1].guid]~=g or not inspect(g) then return end
-            local name=plainName(value)
+            local name=plainName(value,true)
             if not name then return printToColor("Usa hasta 32 letras, números o signos simples.",color) end
             g.name=name~="" and name or nil
             labelGroup(g)
@@ -1246,7 +1250,7 @@ function onLoad(saved)
             local o=getObjectFromGUID(m.guid)
             if o and o.type=="Card" and identity(o.getGMNotes()) then bind(g,i,o) end
         end
-        g.name=plainName(g.name)
+        g.name=plainName(g.name,true)
         labelGroup(g)
         local pawn=pawnFor(g)
         if pawn then placePawn(g,pawn) end
