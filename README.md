@@ -678,7 +678,9 @@ removed or copied. Avoid writing secrets in the color-bound notebook.
 
 **Armar el Mazo** is the initial Suerte for every verified reader.
 The entry describes the repeatable native workflow in #18, private reset
-confirmation and stroke retention. Limpiar la Mesa is a rule only. The
+confirmation and stroke retention. One face-up Pozo is shared by the
+whole table. Player Mazos remain independent. Reset retires only the
+confirmed owner's cards from the Pozo. Limpiar la Mesa is a rule only. The
 associated gameplay implementation is on #18 and requires integration.
 Other entries start locked. A seated host chooses **Administrar Tomo** and
 enters a SteamID64, a space and a signed key, for example
