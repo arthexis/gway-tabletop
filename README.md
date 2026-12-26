@@ -662,6 +662,20 @@ and locks them as a physical stack. It never spawns a duplicate. This is
 a custom pile. Use its top card menu for draws, reveals and shuffles.
 Native deal, deck search and drag-to-merge are outside this mode.
 
+**Move the prepared pile (host)**. Right-click the top card, choose **Mover
+mazo** and tap Tab over empty public tabletop at the same height. Alternatively,
+hover the top card, hold scripting button 3 (numpad 3 by default), move the
+pointer and release over the destination. The entire stack moves on release.
+Use `!cancelar` to cancel. Leave space on its right for extraction. Keep the
+cards locked. Native left-button pickup remains blocked to prevent splitting.
+Hand bounds are conservative. Avoid boards, zones, other pieces and table edges.
+Wait for the position to settle before saving. A failed zone check returns
+the stack to its origin.
+
+Physical check on a separate copy: reveal the top, move using each gesture,
+save and reload. Confirm the same top and menu, then shuffle and extract.
+Check that a hand or occupied destination leaves the pile in place.
+
 - **Draw Hand** is available to the seated player invoking it. Count cards
   across that player's hands and [deal](https://api.tabletopsimulator.com/object/#deal)
   one at a time to the first hand zone until five. A visible top, including

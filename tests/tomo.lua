@@ -38,6 +38,7 @@ local function card(id,x,down)
     function o.getGUID() return guid end
     function o.getZones() return o.zones end
     function o.getBoundsNormalized() return {size={x=2,y=0.05,z=3}} end
+    function o.getBounds() return {center=o.p,size=o.getBoundsNormalized().size} end
     function o.getPosition() return o.p end
     function o.getRotation() return o.r end
     function o.setPosition(p) o.p=p end
@@ -209,6 +210,7 @@ local deck={type="Deck",is_face_down=true,resting=true,ids={"2S","3S","4S"}}
 function deck.getGUID() return "d00000" end
 function deck.getPosition() return {x=-20,y=1,z=0} end
 function deck.getBoundsNormalized() return {size={y=0.15}} end
+function deck.getBounds() return {center=deck.getPosition(),size={x=2,z=3}} end
 function deck.getQuantity() return #deck.ids end
 function deck.getZones() return {} end
 function deck.getObjects()
@@ -255,6 +257,54 @@ assert(not pile().reveal)
 act(b,"Revelar carta superior")
 onLoad(onSave())
 assert(pile().reveal==b.getGUID() and b.r.z==0 and not pile().cards[1].up)
+do
+    function Player.Blue.getHandTransform() return {position={x=-60,z=0},scale={x=6,z=3}} end
+    local original=pile()
+    local function shift(x)
+        act(b,"Mover mazo")
+        onPlayerPing(Player.White,{x=x,y=0.925,z=0})
+        drain()
+    end
+    act(b,"Mover mazo")
+    onPlayerPing(Player.White,{x=c.p.x,y=0.925,z=c.p.z})
+    drain()
+    assert(pile().x==original.x)
+    shift(-60)
+    assert(pile().x==original.x)
+    act(b,"Mover mazo","Blue")
+    onPlayerPing(Player.White,{x=-30,y=0.925,z=0})
+    assert(pile().x==original.x)
+    act(b,"Mover mazo")
+    onChat("!cancelar",Player.White)
+    onPlayerPing(Player.White,{x=-30,y=0.925,z=0})
+    assert(pile().x==original.x)
+    shift(-30)
+    assert(pile().x==-30 and #scene==count)
+    local hover=Player.White.getHoverObject
+    Player.White.getHoverObject=function() return b end
+    onScriptingButtonDown(3,"White")
+    Player.White.getHoverObject=function() return nil end
+    pointer={x=-40,y=0.925,z=0}
+    onScriptingButtonUp(3,"White")
+    Player.White.getHoverObject=hover
+    drain()
+    assert(pile().x==-40)
+    act(b,"Mover mazo")
+    onPlayerPing(Player.White,{x=-35,y=0.925,z=0})
+    b.zones={"private"}
+    drain()
+    b.zones={}
+    assert(pile().x==-40 and b.p.x==-40)
+    onLoad(onSave())
+    assert(pile().reveal==original.reveal and b.r.z==0)
+    for i,m in ipairs(pile().cards) do
+        local o=at(1,i)
+        assert(m.guid==original.cards[i].guid and m.up==original.cards[i].up)
+        assert(o.locked and o.p.x==-40 and o.p.y==original.y+(5-i)*original.step)
+        assert(i==1 or o.is_face_down)
+    end
+    print("Tomo pile movement passed")
+end
 onObjectRandomize(b,"White")
 assert(not pile().reveal and at(1,5)==a and at(1).r.z==180)
 assert(pile().cards[5].up and not pile().cards[1].up)

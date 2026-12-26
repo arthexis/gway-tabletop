@@ -134,7 +134,9 @@ local function sample()
     if #line>=2 then paint(o,pen.id) end
 end
 
+local startDrag,finishPile,moving
 function onScriptingButtonDown(index,color)
+    if index==3 and Player[color].host then return startDrag(color) end
     local p=Player[color]
     if not p.host or (index~=1 and index~=2) then return end
     pen=nil
@@ -156,6 +158,12 @@ function onScriptingButtonDown(index,color)
 end
 
 function onScriptingButtonUp(index,color)
+    if index==3 and pending and pending.drag and pending.color==color then
+        local move=pending
+        pending=nil
+        local player=Player[color]
+        return finishPile(move,player.getPointerPosition(),player.getHoverObject())
+    end
     if index==1 and pen and color==pen.color then pen=nil end
 end
 
@@ -744,7 +752,7 @@ local function stackPos(p,i)
     return {x=p.x,y=p.y+(#p.cards-i)*p.step,z=p.z}
 end
 local function stackValid(p,internal)
-    if dealing and not internal then return false end
+    if moving or dealing and not internal then return false end
     local seen=inventory()
     for i,m in ipairs(p.cards) do
         local o=getObjectFromGUID(m.guid)
@@ -882,7 +890,77 @@ local function drawHand(p,color)
     step()
 end
 
+-- Move only locked cards. The pointer gesture commits on release, never
+-- carrying a revealed top through a hand or exposing buried cards in transit.
+local function beginPile(p,color,drag)
+    if not Player[color].host or not stackValid(p) then return end
+    pending={pile=p,color=color,drag=drag,seat=Player[color].steam_id}
+    printToColor(drag and "Suelta el botón 3 sobre mesa vacía. !cancelar para cancelar."
+        or "Señala mesa vacía con Tab. !cancelar para cancelar.",color)
+end
+
+local function clearDestination(p,pos)
+    if not pos or math.abs(pos.y-(p.y-p.step/2))>0.35 then return false end
+    local top=getObjectFromGUID(p.cards[1].guid)
+    local size=top.getBoundsNormalized().size
+    local function overlaps(center,w,d)
+        return math.abs(pos.x-center.x)<(size.x+w)/2+0.1 and
+               math.abs(pos.z-center.z)<(size.z+d)/2+0.1
+    end
+    for _,seat in ipairs(Player.getAvailableColors()) do
+        local player=Player[seat]
+        for i=1,player.getHandCount() do
+            local hand=player.getHandTransform(i)
+            local diameter=math.sqrt(hand.scale.x^2+hand.scale.z^2)
+            if overlaps(hand.position,diameter,diameter) then return false end
+        end
+    end
+    for _,o in ipairs(getObjects()) do
+        if stacked[o.getGUID()]~=p then
+            local bounds=o.getBounds()
+            if overlaps(bounds.center,bounds.size.x,bounds.size.z) then return false end
+        end
+    end
+    return true
+end
+
+local function translatePile(p,x,z)
+    p.x,p.z=x,z
+    for i,m in ipairs(p.cards) do
+        local o=getObjectFromGUID(m.guid)
+        if o and stacked[m.guid]==p then o.setPosition(stackPos(p,i)) end
+    end
+end
+
+finishPile=function(move,pos,object)
+    local p,color=move.pile,move.color
+    local player=Player[color]
+    if not player.host or player.steam_id~=move.seat or not stackValid(p) then return end
+    if object or not clearDestination(p,pos) then
+        return printToColor("Elige mesa vacía fuera de zonas y manos.",color)
+    end
+    local x,z=p.x,p.z
+    translatePile(p,pos.x,pos.z)
+    -- TTS may update trigger membership after setPosition returns.
+    moving=p
+    Wait.frames(function()
+        if moving~=p then return end
+        moving=nil
+        if not stackValid(p) then
+            translatePile(p,x,z)
+            printToColor("Destino no válido. Mazo devuelto al origen.",color)
+        end
+    end,3)
+end
+
+startDrag=function(color)
+    local o=Player[color].getHoverObject()
+    local p=o and stacked[o.getGUID()]
+    if p and p.cards[1].guid==o.getGUID() then beginPile(p,color,true) end
+end
+
 render=function(p)
+    if pending and pending.pile==p then pending=nil end
     if #p.cards==0 then
         for i,v in ipairs(piles) do if v==p then table.remove(piles,i) break end end
         return
@@ -915,6 +993,7 @@ render=function(p)
         option("Revelar carta superior",function() p.reveal=p.cards[1].guid render(p) end)
     end
     top.addContextMenuItem("Draw Hand",function(color) drawHand(p,color) end)
+    option("Mover mazo",function(color) beginPile(p,color,false) end)
     option("Barajar",function() shuffle(p) end)
     option("Extraer superior",function(c) extract(p,c,"top") end)
     option("Extraer fondo",function(c) extract(p,c,"bottom") end)
@@ -1117,6 +1196,10 @@ function onPlayerPing(player,position,object)
     if not pending or not player.host or player.color~=pending.color then return end
     local move=pending
     pending=nil
+    if move.pile then
+        if not move.drag then finishPile(move,position,object) end
+        return
+    end
     if move.returning or move.single then
         local p=object and stacked[object.getGUID()]
         if not p or not stackValid(p) then return printToColor("Señala un mazo del Tomo.",player.color) end
@@ -1387,6 +1470,7 @@ local function validSave(data)
 end
 
 function onLoad(saved)
+    moving=nil
     groups,owner,pending={},{},nil
     serial=0
     ink,shown,pen,ticks={},{},nil,0
