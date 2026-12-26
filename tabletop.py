@@ -1,0 +1,263 @@
+"""Local, interactive TTS Global updater. No remote control or Lua execution API."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+import bridge
+
+ROOT = Path(__file__).resolve().parent
+LIMIT = 16 * 1024 * 1024
+# Source-only pins. Updating a release requires review of this manifest.
+TARGETS = {
+    "poker": ("2e964b55955f93748b560efe361c86bd7b2c8a8b", "lua/Global.lua",
+              "2eca5bc94a80f2ba512a2296f79ddf10568716139e752e6b93729e1609c8c83e"),
+    "tomo": ("7ca6ada5b2340e0c2eef2291cb9397280665bd65", "lua/Tomo.lua",
+             "5dddc9a52fead504699a21f17c944b0ce7df5c9a08e4f1b4b78562890a74724e"),
+}
+# Only known Poker sources can migrate to Tomo. Never discard a Tomo state.
+SOURCES = {
+    "8452faab18308b6cde41e3e826f3fd5c6354ccca9960ba1b0befe0fe46f36006": "tomo",  # 60db8b0
+    "671d24e8a642e62c2a9a201f8ea3d212840742bb292385a6705c4b690583fb82": "tomo",  # 24b6b26
+    "b57b8ea659245d360ee42760d4352f7bbbcfa2bc2840d4af7f15a0ea44c9adab": "tomo",  # f407546
+    "9cab8a956c38bb2833b7ba3a616fe52bda08f1d20d3dc62f6e2ab0f8f0687124": "tomo",  # ccab539
+    "f81d41b96d96113cdbcf4fe34b46d6e19bfe50d31302d0e261bd4c9b3a5b8ea6": "tomo",  # 6eeaa9c
+    "5dd9988e6635ea1b827017c90cbfafdf7dfe09407988e6325fe0bd5a64b36f2f": "tomo",  # cb505cc
+    "4fa96f945ee40add35a4428b89345261c02bd347a76ce16c551907e046fc1087": "poker",  # b592ac5
+    "be7012f4113c78ec63259f11cd98b0d49866679005cd5e85bfff977d50938180": "tomo",  # d96b4d9
+    "0696619e4979b7f43d9a14482bf5925eed22f3d3635be0b30091167083631a37": "tomo",  # c4a86e5
+    "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec": "poker",  # diagnostic builds accepted as input only
+    **{values[2]: mode for mode, values in TARGETS.items()},
+}
+
+
+class Stop(Exception):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Stop(reason)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def pinned(mode):
+    rev, path, expected = TARGETS[mode]
+    result = subprocess.run(
+        ["git", "--no-replace-objects", "cat-file", "blob", f"{rev}:{path}"],
+        cwd=ROOT, capture_output=True, timeout=10,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"})
+    require(result.returncode == 0, f"Missing pinned Git object {rev}. See README.")
+    require(digest(result.stdout) == expected, "Pinned Lua digest mismatch.")
+    return result.stdout.decode("utf-8")
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "Duplicate JSON key.")
+    return obj
+
+
+def decode(data):
+    try:
+        return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise Stop("Invalid JSON or encoding.") from None
+
+
+def states(items):
+    require(isinstance(items, list), "Missing scriptStates.")
+    out = {}
+    for item in items:
+        require(isinstance(item, dict), "Bad script entry.")
+        guid = item.get("guid")
+        require(isinstance(guid, str) and re.fullmatch(r"-1|[0-9a-f]{6}", guid)
+                and guid not in out, "Missing, invalid or duplicate GUID.")
+        script, ui = item.get("script", ""), item.get("ui", "")
+        require(isinstance(script, str) and isinstance(ui, str), "Invalid Lua or XML.")
+        if guid == "-1":
+            require(item.get("name") == "Global" and script, "Missing Global script.")
+        out[guid] = (script, ui)
+    require("-1" in out, "No Global in this table.")
+    return out
+
+
+def saved(path):
+    before = path.stat()
+    require(path.is_file() and path.suffix.lower() == ".json" and before.st_size <= 128*1024*1024,
+            "Choose a local TTS JSON save up to 128 MiB.")
+    raw = path.read_bytes()
+    after = path.stat()
+    require(before.st_mtime_ns == after.st_mtime_ns and len(raw) == before.st_size == after.st_size,
+            "Save changed during read.")
+    data = decode(raw)
+    require(isinstance(data, dict) and isinstance(data.get("SaveName"), str)
+            and data["SaveName"].strip() and isinstance(data.get("ObjectStates"), list),
+            "Expected a named TTS table save.")
+    require(data.get("LuaScriptState") not in ("playing", "interrupted"),
+            "Finish the Poker hand and save before updating.")
+    items = [dict(name="Global", guid="-1", script=data.get("LuaScript"), ui=data.get("XmlUI", ""))]
+    for obj in data["ObjectStates"]:
+        require(isinstance(obj, dict), "Invalid table object.")
+        if obj.get("LuaScript") or obj.get("XmlUI"):
+            items.append(dict(guid=obj.get("GUID"), script=obj.get("LuaScript", ""),
+                              ui=obj.get("XmlUI", "")))
+    return data["SaveName"], digest(raw), states(items), before.st_mtime_ns
+
+
+def listen():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        sock.bind((bridge.HOST, bridge.REPLY_PORT))
+        sock.listen(8)
+        return sock
+    except OSError:
+        sock.close()
+        raise Stop("Cannot reserve 39998. Close other editors and bridge clients.") from None
+
+
+def receive(server, timeout, *, allow_print=True):
+    deadline = time.monotonic() + timeout
+    while True:
+        server.settimeout(max(0.001, deadline - time.monotonic()))
+        client, _ = server.accept()
+        with client:
+            buf = bytearray()
+            while True:
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, "TTS callback timeout.")
+                client.settimeout(remaining)
+                chunk = client.recv(65536)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                require(len(buf) <= LIMIT, "TTS callback too large.")
+        frame = decode(buf)
+        require(isinstance(frame, dict) and type(frame.get("messageID")) is int,
+                "Invalid TTS callback.")
+        mid = frame["messageID"]
+        require(mid != 3, "TTS reported a Lua error. Check the in-game console.")
+        if mid != 2 or not allow_print:  # Do not print potentially private in-game console messages.
+            return frame
+        require(time.monotonic() < deadline, "TTS callback timeout.")
+
+
+def quiet(server, seconds=0):
+    deadline = time.monotonic() + seconds
+    for _ in range(100):
+        if not select.select([server], [], [], max(0, deadline - time.monotonic()))[0]:
+            return
+        require(receive(server, 1, allow_print=False)["messageID"] == 2,
+                "Unexpected editor traffic or table change.")
+    raise Stop("Editor is busy.")
+
+
+def exchange(server, replacement=None):
+    quiet(server)
+    packet = {"messageID": 0}
+    if replacement is not None:
+        packet = {"messageID": 1, "scriptStates": [replacement]}
+    with socket.create_connection((bridge.HOST, bridge.GAME_PORT), timeout=5) as client:
+        client.sendall(json.dumps(packet, ensure_ascii=False).encode("utf-8"))
+    frame = receive(server, 30 if replacement else 8)
+    require(frame["messageID"] == 1, "Unexpected response to editor request.")
+    return frame.get("scriptStates")
+
+
+def backup(name, fingerprint, items, mode):
+    folder = Path.home() / ".gway-tabletop" / "backups"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile("w", dir=folder, prefix="global-", suffix=".json",
+                                     encoding="utf-8", delete=False) as f:
+        json.dump(dict(table=name, save_sha256=fingerprint, scriptStates=items,
+                       target=TARGETS[mode]), f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    print("Private script backup", f.name)
+
+
+def update(args):
+    target = pinned(args.to)
+    revision, _, expected = TARGETS[args.to]
+    require(not args.save.is_symlink(), "Choose a regular local save, not a symlink.")
+    path = args.save.resolve(strict=True)
+    name, fingerprint, original, stamp = saved(path)
+    script, ui = original["-1"]
+    current = digest(script.replace("\r\n", "\n").encode("utf-8"))
+    print("Table", ascii(name), ascii(str(path)))
+    print("Save SHA-256", fingerprint)
+    print("Current Global SHA-256 (LF)", current)
+    print("Target", args.to, revision, expected)
+    require(current in SOURCES, "Unknown or customized Global. Nothing overwritten.")
+    require(SOURCES[current] == "poker" or args.to == "tomo", "Cannot discard Tomo state.")
+    with listen() as server:
+        items = exchange(server)
+        require(states(items) == original, "Loaded scripts/XML differ from the selected save.")
+        if current == expected:
+            print("Already current. No reload.")
+            return
+        if not args.apply:
+            print("Dry run only. No backup, update or reload.")
+            return
+        require(sys.stdin.isatty(), "Apply requires a local interactive terminal.")
+        print("Save & Play discards unsaved changes. Close editors and stop play.")
+        print("Save the current table over the selected local copy NOW (120 s).", flush=True)
+        require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
+        for _ in range(40):
+            if path.stat().st_mtime_ns != stamp:
+                break
+            time.sleep(0.1)
+        latest = saved(path)
+        require(latest[3] != stamp and latest[0] == name and latest[2] == original,
+                "Wrong save, pending edits or unchanged file.")
+        items = exchange(server)
+        require(states(items) == original, "Table changed during save.")
+        backup(name, latest[1], items, args.to)
+        phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
+        print("Confirm the same table, no pending edits and permission for Save & Play.")
+        require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
+        require(saved(path) == latest and states(exchange(server)) == original,
+                "Table or scripts changed during confirmation.")
+        updated = {**original, "-1": (target, ui)}
+        replacement = dict(name="Global", guid="-1", script=target, ui=ui)
+        try:
+            require(states(exchange(server, replacement)) == updated,
+                    "Reload callback did not match the reviewed scripts/XML.")
+            require(states(exchange(server)) == updated, "Global readback mismatch.")
+            quiet(server, 1)
+        except (Stop, OSError, KeyboardInterrupt) as exc:
+            raise Stop(f"Reload unverified. Inspect TTS before retrying. {exc}") from None
+        print("Verified Global SHA-256", expected)
+        print("Save the updated table in TTS after checking it.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=["update-global"])
+    parser.add_argument("--to", choices=TARGETS, required=True)
+    parser.add_argument("--save", type=Path, required=True)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--dry-run", action="store_true")
+    group.add_argument("--apply", action="store_true")
+    try:
+        update(parser.parse_args(argv))
+    except (Stop, OSError, EOFError, KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
+        parser.exit(1, f"Stopped. {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

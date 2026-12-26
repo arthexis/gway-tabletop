@@ -8,6 +8,7 @@ import sys
 from uuid import uuid4
 
 HOST = "127.0.0.1"
+GAME_PORT, REPLY_PORT = 39999, 39998
 PROTOCOL = "gway-tabletop/1"
 LIMIT = 8192
 
@@ -41,7 +42,7 @@ async def ping(**options):
     return await request("ping", timeout=options.pop("timeout", 5), **options)
 
 
-async def request(action, *, request_id=None, game_port=39999, reply_port=39998,
+async def request(action, *, request_id=None, game_port=GAME_PORT, reply_port=REPLY_PORT,
                   timeout=25, **params):
     if request_id is None:
         request_id = uuid4().hex
