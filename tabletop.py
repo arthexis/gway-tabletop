@@ -297,7 +297,72 @@ def confirmed_save(path, initial):
     return latest
 
 
+def binding_file():
+    return Path.home() / ".gway-tabletop" / "bound-save.json"
+
+
+def read_binding():
+    file = binding_file()
+    require(not file.is_symlink() and file.is_file() and file.stat().st_size <= 32768,
+            "No regular binding. Use bind-global first.")
+    record = decode(file.read_bytes())
+    require(isinstance(record, dict) and record.get("version") == 1
+            and record.get("status") == "ready"
+            and isinstance(record.get("path"), str) and Path(record["path"]).is_absolute()
+            and isinstance(record.get("mode"), str) and record["mode"] in TARGETS,
+            "Invalid or interrupted binding. Inspect TTS and explicitly bind again.")
+    return record
+
+
+def write_binding(record):
+    file = binding_file()
+    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(not file.is_symlink(), "Invalid binding path.")
+    with tempfile.NamedTemporaryFile("w", dir=file.parent, encoding="utf8", delete=False) as f:
+        json.dump(record, f, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.replace(f.name, file)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+def table_record(path, snapshot, mode, script):
+    """Bind a slot and stable card population, independent of hands and stack order."""
+    name, fingerprint, original, _ = snapshot
+    raw = path.read_bytes()
+    require(digest(raw) == fingerprint, "Save changed during identification.")
+    data = decode(raw)
+    cards = []
+    pending = list(data["ObjectStates"])
+    while pending:
+        obj = pending.pop()
+        require(isinstance(obj, dict), "Invalid object.")
+        children = obj.get("ContainedObjects") or []
+        require(isinstance(children, list), "Invalid container.")
+        pending.extend(children)
+        if obj.get("Name") in ("Card", "CardCustom"):
+            guid = obj.get("GUID")
+            require(isinstance(guid, str) and re.fullmatch("[0-9a-f]{6}", guid),
+                    "Cannot verify this card population.")
+            cards.append(guid)
+    require(cards and len(set(cards)) == len(cards),
+            "Binding requires distinct persistent card GUIDs. Use update-global instead.")
+    # No card faces, positions, hand membership or individual GUIDs in the local record.
+    fields = {**original, "-1": (script.replace("\r\n", "\n"), original["-1"][1])}
+    signature = json.dumps([name, sorted(cards), fields], sort_keys=True).encode()
+    return dict(version=1, path=str(path), mode=mode, status="ready",
+                signature=digest(signature), current=digest(fields["-1"][0].encode()))
+
+
 def update(args):
+    binding = args.action == "bind-global"
+    bound = args.action == "update-bound"
+    if bound:
+        record = read_binding()
+        args.save, args.to = Path(record["path"]), record["mode"]
+        args.apply = True
     target = pinned(args.to)
     revision, _, expected = TARGETS[args.to]
     require(not args.save.is_symlink(), "Choose a regular local save, not a symlink.")
@@ -311,33 +376,58 @@ def update(args):
     print("Target", args.to, revision, expected)
     require(current in SOURCES, "Unknown or customized Global. Nothing overwritten.")
     require(SOURCES[current] == "poker" or args.to == "tomo", "Cannot discard Tomo state.")
+    if bound or binding:
+        require(SOURCES[current] == args.to, "Use update-global for an explicit mode change.")
+        initial = table_record(path, (name, fingerprint, original, stamp), args.to, script)
+        if bound:
+            require(record == initial, "Bound table, save or script changed. Inspect and bind again.")
     with listen() as server:
         items = exchange(server)
         baseline = check_snapshot(items, original, "Loaded scripts/XML differ from the selected save.")
-        if current == expected:
+        if current == expected and not binding:
             print("Already current. No reload.")
             return
-        if not args.apply and not args.check_save:
+        if not binding and not args.apply and not args.check_save:
             print("Dry run only. No backup, update or reload.")
             return
         require(sys.stdin.isatty(), "Manual save requires a local interactive terminal.")
         print("Save & Play discards unsaved changes. Close editors and stop play.")
+        if bound or binding:
+            quiet(server)
+            require(saved(path) == (name, fingerprint, original, stamp), "Save changed before request.")
         print("Save the current table over the selected local copy NOW (120 s).", flush=True)
         require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
         latest = confirmed_save(path, (name, fingerprint, original, stamp))
         items = exchange(server)
         require(states(items) == baseline, "Table changed during save.")
+        if binding or bound:
+            require(table_record(path, latest, args.to, script) == initial,
+                    "Save identity changed during manual save.")
+        if binding:
+            require(input("Bind this local save and rulebook? Type YES: ") == "YES", "Cancelled.")
+            require(states(exchange(server)) == baseline and saved(path) == latest, "Table changed.")
+            write_binding(initial)
+            print("Bound locally. No update or reload.")
+            return
         if args.check_save:
             print("Manual save verified. No backup, update or reload.")
             return
         backup(name, latest[1], items, args.to, original["-1"])
-        phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
-        print("Confirm the same table, no pending edits and permission for Save & Play.")
-        require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
+        if bound:
+            require(read_binding() == record, "Binding changed during update.")
+            next_record = table_record(path, latest, args.to, target)
+        else:
+            phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
+            print("Confirm the same table, no pending edits and permission for Save & Play.")
+            require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
         require(saved(path) == latest and states(exchange(server)) == baseline,
                 "Table or scripts changed during confirmation.")
         updated = {**original, "-1": (target, ui)}
         replacement = dict(name="Global", guid="-1", script=target, ui=ui)
+        if bound:
+            # Never retry an uncertain Save & Play automatically, even after a crash.
+            write_binding(dict(record, status="pending"))
+            require(saved(path) == latest, "Save changed. Inspect and rebind.")
         try:
             callback = check_snapshot(exchange(server, replacement), updated,
                                       "Reload callback did not match the reviewed scripts/XML.")
@@ -345,21 +435,31 @@ def update(args):
             quiet(server, 1)
         except (Stop, OSError, KeyboardInterrupt) as exc:
             raise Stop(f"Reload unverified. Inspect TTS before retrying. {exc}") from None
+        if bound:
+            write_binding(next_record)
         print("Verified Global SHA-256", expected)
         print("Save the updated table in TTS after checking it.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=["update-global"])
-    parser.add_argument("--to", choices=TARGETS, required=True)
-    parser.add_argument("--save", type=Path, required=True)
+    parser.add_argument("action", choices=["update-global", "bind-global", "update-bound"])
+    parser.add_argument("--to", choices=TARGETS)
+    parser.add_argument("--save", type=Path)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dry-run", action="store_true")
     group.add_argument("--check-save", action="store_true", help="Observe a manual save without reloading")
     group.add_argument("--apply", action="store_true")
     try:
-        update(parser.parse_args(argv))
+        args = parser.parse_args(argv)
+        if args.action == "update-bound":
+            if args.save or args.to:
+                parser.error("update-bound takes no parameters")
+        elif not args.save or not args.to:
+            parser.error("--save and --to required")
+        if args.action != "update-global" and (args.dry_run or args.check_save or args.apply):
+            parser.error("Flags are only available with update-global")
+        update(args)
     except (Stop, OSError, EOFError, KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
         parser.exit(1, f"Stopped. {exc}\n")
 
