@@ -76,11 +76,22 @@ class Update(unittest.TestCase):
             self.calls.append(packet)
             if packet["messageID"] == 1:
                 self.live[0] = packet["scriptStates"][0]
+                if self.mode in ("omitted", "empty", "bad-ui", "late-ui"):
+                    self.live[0] = self.live[0].copy()
+                    self.live[0].pop("ui")
+                    if self.mode == "empty":
+                        self.live[0]["ui"] = ""
+                    if self.mode == "bad-ui":
+                        self.live[0]["ui"] = "<Button/>"
+                if self.mode in ("terminal", "omitted", "empty", "bad-ui", "late-ui"):
+                    self.live[0]["script"] = self.live[0]["script"].removesuffix("\n")
                 if self.mode == "lua":
                     self.callback(dict(messageID=3, error="private diagnostic"))
                     continue
                 if self.mode == "wrong":
                     self.live[0]["script"] = "unexpected"
+            if self.mode == "late-ui" and len(self.calls) == 5:
+                self.live[0]["ui"] = "<Button/>"
             if self.mode == "readback" and len(self.calls) == 5:
                 self.live[1]["ui"] = "changed"
             self.callback(dict(messageID=1, scriptStates=self.live))
@@ -129,6 +140,110 @@ class Update(unittest.TestCase):
         backup, = self.home.glob(".gway-tabletop/backups/*.json")
         self.assertEqual(json.loads(backup.read_text(encoding="utf8"))["scriptStates"], original)
         self.assertIn("Verified Global SHA-256", self.events)
+
+    def final_lf(self):
+        self.table["LuaScript"] = "old\n"
+        self.path.write_text(json.dumps(self.table), encoding="utf8")
+        self.ctx.enter_context(patch.dict(app.SOURCES, {
+            app.digest(b"old\n"): "poker", app.digest(b"new\n"): "tomo"}))
+        self.git.return_value.stdout = b"new\n"
+        app.TARGETS["tomo"] = ("a"*40, "lua/Tomo.lua", app.digest(b"new\n"))
+
+    def test_terminal_lf_round_trip(self):
+        self.final_lf()
+        self.mode = "terminal"
+        self.cli("--dry-run")
+        self.assertEqual(self.calls, [{"messageID": 0}])
+        self.cli("--apply")
+        self.assertEqual(self.calls[4]["scriptStates"][0]["ui"], "<UI/>")
+        self.assertIn("Verified Global SHA-256", self.events)
+
+    def test_terminal_lf_never_masks_xml(self):
+        self.final_lf()
+        for present in (True, False):
+            if present:
+                self.live[0]["ui"] = ""
+            else:
+                del self.live[0]["ui"]
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                self.cli("--apply")
+            self.assertIn("editor ui " + ("empty" if present else "absent"), err.getvalue())
+            self.assertNotIn("<UI/>", err.getvalue())
+        self.assertEqual(self.calls, [{"messageID": 0}]*2)
+
+    def test_reject_other_whitespace_or_object_change(self):
+        self.final_lf()
+        for value in ("old ", "old\n\n", "old\r", "ol"):
+            self.live[0]["script"] = value
+            self.rejects("normal")
+        self.live[0]["script"] = "old"
+        self.live[1]["script"] += "\n"
+        self.rejects("normal")
+
+    def omitted_ui(self, xml, empty=False):
+        self.table["XmlUI"] = xml
+        self.final_lf()
+        self.live[0].pop("ui", None)
+        if empty:
+            self.live[0]["ui"] = ""
+
+    def test_reported_editor_projection(self):
+        xml = "<!--" + "x"*74 + "-->"
+        self.assertEqual(len(xml), 81)
+        self.omitted_ui(xml)
+        self.mode = "omitted"
+        self.cli("--dry-run")
+        self.assertEqual(self.calls, [{"messageID": 0}])
+        self.cli("--apply")
+        self.assertEqual(self.calls[4]["scriptStates"][0]["ui"], xml)
+        backup, = self.home.glob(".gway-tabletop/backups/*.json")
+        data = json.loads(backup.read_text(encoding="utf8"))
+        self.assertEqual(data["savedGlobal"], {"script": "old\n", "ui": xml})
+        self.assertNotIn("ui", data["scriptStates"][0])
+        self.assertIn("Verified Global SHA-256", self.events)
+
+    def test_explicit_empty_preserves_multiple_comments(self):
+        xml = " \t\r\n<!----><!-- ☆ - uno -->\n"
+        self.omitted_ui(xml, empty=True)
+        self.mode = "empty"
+        self.cli("--apply")
+        self.assertEqual(self.calls[3]["scriptStates"][0]["ui"], xml)
+        self.assertIn("Verified Global SHA-256", self.events)
+        self.assertTrue(app.inert_ui("\t\r\n "))
+
+    def test_reject_non_comment_or_malformed_ui(self):
+        for xml in ("<!--a--b-->", "<!--a--->", "<!--", "<!-->", "<!--<!--x-->",
+                    "<!--\x01-->", "<!--\uffff-->", "\u00a0", "&#32;", "text",
+                    "<!--ok--><Panel/>", "<![CDATA[ ]]>", "<?xml version='1.0'?>",
+                    "<!DOCTYPE x>", "<?tool?>", "<!--ok-->x"):
+            with self.subTest(xml=xml):
+                self.omitted_ui(xml)
+                self.rejects("normal")
+        self.assertTrue(all(p["messageID"] == 0 for p in self.calls))
+
+    def test_object_ui_is_always_exact(self):
+        self.table["ObjectStates"][0]["XmlUI"] = "<!--note-->"
+        self.live[1]["ui"] = ""
+        self.omitted_ui("<!--note-->")
+        self.rejects("normal")
+
+    def test_reject_different_editor_comment(self):
+        self.omitted_ui("<!--one-->")
+        self.live[0]["ui"] = "<!--two-->"
+        self.rejects("normal")
+
+    def test_reject_ui_change_at_confirmation(self):
+        self.omitted_ui("<!--note-->")
+        self.rejects("edit")
+
+    def test_reject_ui_change_in_callback(self):
+        self.omitted_ui("<!--note-->")
+        self.rejects("bad-ui", 1)
+
+    def test_reject_ui_change_in_readback(self):
+        self.omitted_ui("<!--note-->")
+        self.rejects("late-ui", 1)
 
     def test_wrong_pin(self):
         self.git.return_value.stdout = b"arbitrary"
