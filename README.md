@@ -432,3 +432,173 @@ Artist identities, individual effects, bonus triggers and seasonal abilities
 are not assigned. Effect is displayed as a budget only. Gold is tracked
 without a spending rule. P6 tests gameplay infrastructure and replay, not
 final card balance.
+
+## El Tomo del Poder
+
+Use a dedicated copy of the adopted save with no active hand or bridge. Keep
+the original. Replace Global in the copy with [Tomo.lua](lua/Tomo.lua) and
+use Save & Play. This standalone mode has no Poker, Masters or MCP handler.
+
+1. Place 1–4 loose face-up Ofrendas in a connected chain outside zones.
+   Use a common heading with optional quarter turns (+90°). The contact
+   test uses rotated collider rectangles, height and a 0.02 unit tolerance.
+2. As host, drop one face-down card touching or overlapping the chain.
+   When it settles, an Amarre forms automatically without selection.
+   Only the dropped card turns face up as an Ofrenda if it cannot form
+   an Amarre on the public table. Hands, zones, piles and cards being
+   manipulated are excluded. Check private chat for Poder.
+3. Right-click a Material for **Consultar Poder**, **Cruzar** (+90° once,
+   leave one aligned), **Alinear** (all at once) or **Mover amarre**.
+   For a move, ping empty table space with Tab at the destination of that
+   member. Leave room for the entire group outside zones. Cancel with
+   `!cancelar`. This translates locked cards together without pickup or snapping.
+4. On the face-down Material use **Revelar Misterio** to dissolve the
+   Amarre into visible Ofrendas or **Devolver Misterio a la mano** to send
+   only that Material face down to the host's first hand zone. The others
+   remain visible Ofrendas. Check your hand-zone settings before play.
+   Revealed Ofrendas and visible Materiales cannot flip back or enter hands.
+   They can return to a Tomo pile through the explicit return actions.
+
+The script blocks ordinary player flip actions and rotation requests, turns
+off hand capture for revealed cards, and reconciles native turns and zone
+entry against the last public position. This relies on TTS events. It cannot
+prevent a host editing a save, running other scripts or overriding physics.
+It never pulls a private card onto the table without a public return point.
+Use **Liberar Amarre inválido** only for recovery after a manual disruption.
+
+♠ Daga, ♣ Hilo, ♥ Copa, ♦ Velo. Poker AS displays as AD (As de Daga)
+and Poker AD as AV (As de Velo). Poder follows Blackjack for upright visible
+Materiales. Count 2–10 at face value, J/Q/K at 10 and jokers at zero.
+Start all aces at 1 and promote one to 11 if doing so keeps the sum at
+or below 21. Every Amarre counts all aligned visible Materiales. If the minimum
+sum exceeds 21, Poder is `21 - (sum - 21) = 42 - sum`. In a five-card Amarre,
+10 + 10 + 5 + 4 gives 13 and A + 10 + 5 + 4 gives 20. Crossing a Material
+recalculates both ace values and the penalty from scratch. Four tens give Poder 2. A Misterio contributes no numeric value. Physical Windows checks remain pending.
+
+### Poder polarizado
+
+An Amarre starts aligned with a label such as `[20]` or `Espejo [20]`.
+Crossing a visible Material removes its numeric contribution. Recompute
+the entire Blackjack total and any excess penalty from the upright visible
+cards. Crossing the 9♥ alongside an ace gives `[11♥]`. Crossing the 5♠
+in a four-card Amarre with two tens changes `[17]` to `[20♠]`.
+
+A crossed visible suited card contributes one suit symbol, or two for
+J/Q/K. Each crossed Joker or Misterio contributes exactly one ★. The
+Misterio's role alone determines its symbol. Symbols follow saved Material
+order (Misterio first), regardless of crossing order. Keep at least one
+Material aligned. **Alinear** resets all polarities at once.
+
+**Estado del Tomo** and the read-only Lua `tomoSnapshot().groups` derive
+state from live orientations. Pasivo means all three flags are false.
+At the first crossing, even a Misterio or Joker, both `active` and
+`crossed` become true. With exactly one aligned Material, `fully_crossed`
+is also true (Totalmente Cruzado). For a two-card Amarre this happens on
+its first crossing. **Cruzar** disappears on crossed cards and on the
+last aligned Material. **Alinear** remains available on every
+Material while any card is crossed. Alignment returns to Pasivo. No MCP endpoint is added.
+
+### Pases y Suertes
+
+A Pase moves one card. A Suerte moves several. Two Pases currently
+post to chat once the card settles as an Ofrenda. A visible card played
+from the actor's own hand is **Hacer una Ofrenda**. A card placed directly
+from a deck is **Jalar la Palanca**. The script checks actual hand membership
+at pickup or a deck extraction event. Unverified origins, repositioning an
+existing Ofrenda, dealing to a hand, forming an Amarre and loading are silent.
+
+Use **Nombre del personaje** to set your public character name. Clear it
+to use your public Steam name. If neither is available, the seat color is
+used. Only a publicly face-up card contributes a face to the message.
+For example, `Aristóteles Palimpsesto III: Hacer una Ofrenda → Ocho de Hilos`.
+Aces keep the established singular suit, as in As de Daga.
+
+### Nombrar Amarre
+
+Right-click any Material and choose **Nombrar Amarre** as host. The
+[dialog](https://api.tabletopsimulator.com/player/instance/#showinputdialog)
+starts with the current name. Enter up to 32 letters (including Spanish
+accents), digits, spaces or simple punctuation. Leave it blank to remove
+the name while keeping the Poder label. The five literal UTF-8 symbols **♠ ♣ ♥ ♦ ★** are also
+accepted, one character each. Symbols typed into a name never affect scoring. The saved
+name is passed unchanged to the [label and tooltip](https://api.tabletopsimulator.com/object/#createbutton).
+TTS does not guarantee glyph coverage or hover behavior on a zero-size
+button. Check both on Windows after reload. If a symbol is missing, use
+Daga, Hilo, Copa, Velo or Estrella in the name instead. The label follows the group along its outer edge, clear of the
+pawn, and disappears on dissolution. It never changes card names or ink.
+
+### Máscara
+
+A three-card Amarre is a Máscara. A seated host dropping its Misterio
+creates a native [PlayerPawn](https://api.tabletopsimulator.com/built-in-object/)
+above it, tinted with the creator's seat color. No seat means no inferred
+owner. Each Máscara gets its own pawn, even for the same seat. Drag that
+pawn onto a visible Ofrenda or a Material of another valid Amarre to
+**Apuntar**. The chat shows the public face of an Ofrenda or the group type,
+current Poder and optional public name. For example,
+`Aristóteles Palimpsesto III: Apuntar → Amarre de Poder 17 (Espejo)`. No mechanical effect is applied. Drop on the origin
+to clear the target. Invalid or ambiguous drops leave the link alone.
+
+The pawn follows its target until the target disappears, then returns
+home. Reload restores the original creator, mask ID, target type and ID
+and checks the saved pawn GUID and private marker. Dissolution removes
+only the origin's generated pawn wherever it is. Verify pickup permission,
+tint, height, drop targeting and save/reload in TTS before live play.
+
+### Señales de transición
+
+A brief ring of native BlockSquare particles contracts as an Amarre forms
+and expands when it dissolves. TTS [spawn sounds](https://api.tabletopsimulator.com/base/#spawnobject)
+provide one pulse for formation and two for dissolution. No audio download
+or music is involved. Set `particles` or `sounds` to false in Tomo.lua
+to disable either. Check timing, height and audibility in the client.
+
+### Escritura y dibujo
+
+On a visible, stationary adopted card outside hands and zones, hold TTS
+Scripting Button 1 and trace with the pointer. Release between strokes.
+Button 2 undoes one stroke. Up to 64 strokes of 256 samples per card.
+This uses [object vector lines](https://api.tabletopsimulator.com/object/#setvectorlines)
+and local coordinates, separate from the built-in table pencil. The script
+stores strokes under the managed identity, removes its display on pickup,
+rotation, concealment or container entry and repaints settled visible cards.
+Use a trusted solo save. The save itself contains the drawing data. Never
+write secrets. Native line rendering and transition timing need live checks.
+
+### Materiales, Ofrendas y mazos
+
+**Estado del Tomo** classifies loose adopted table cards as Ofrendas unless
+they belong to a valid Amarre. Its cards are Materiales, including exactly
+one hidden Material (Misterio). Contact alone never creates an Amarre.
+Decks, hands and zones are excluded. Hidden Ofrendas show no rank or suit.
+
+In a separate save, box-select the adopted face-down deck, then use the
+table menu **Preparar mazo del Tomo**. Leave the area to its right clear.
+Wait for completion before saving or interacting. The script takes the
+original cards in index order, including the last [remainder](https://api.tabletopsimulator.com/object/#takeobject),
+and locks them as a physical stack. It never spawns a duplicate. This is
+a custom pile. Use its top card menu for draws, reveals and shuffles.
+Native deal, deck search and drag-to-merge are outside this mode.
+
+- **Draw Hand** is available to the seated player invoking it. Count cards
+  across that player's hands and [deal](https://api.tabletopsimulator.com/object/#deal)
+  one at a time to the first hand zone until five. A visible top, including
+  a temporary reveal, stops the draw without skipping it. Wait for each
+  delivery to finish before saving. Other operations require the host.
+- **Revelar carta superior** turns the actual top card over temporarily.
+  **Extraer superior** and **Extraer fondo** preserve the drawn orientation.
+- **Barajar** clears a temporary reveal, shuffles the face-down cards and
+  places permanent face-up inserts at the bottom. Pending a rule for ties,
+  these retain their pre-shuffle relative order. Buried cards show backs
+  until exposed. **Extraer cartas boca arriba** separates all visible
+  entries including the temporary reveal in original order to the right,
+  as one loose card or a face-up Tomo pile. Clear that area between draws.
+- For one selected Ofrenda use **Insertar Ofrenda**, then ping the target
+  pile with Tab. For an Amarre use **Devolver amarre** on a Material.
+  Number the displayed list from 1. Type `!orden 231` for Material 2 on
+  top, then 3, then 1. Supply every index exactly once, then ping the target
+  pile. The Amarre dissolves on success. This explicit gesture replaces
+  dragging locked cards. Insertion covers any temporary reveal.
+- Test on Windows before relying on collision, Tab targeting, button
+  bindings, shuffle hotkeys, ink and save/reload behavior. Use the menu
+  if the native shuffle key is unavailable on the locked top card.

@@ -1,0 +1,878 @@
+local chat={}
+function printToAll(line) table.insert(chat,line) end
+local scene,selected,menu,msg,hand={},{},{},nil,{}
+Player={White={host=true,color="White"},Blue={host=false,color="Blue"}}
+function Player.getAvailableColors() return {"Blue"} end
+function Player.Blue.getHandCount() return 1 end
+function Player.Blue.getHandObjects() return hand end
+function Player.White.getHandCount() return 0 end
+function Player.White.getSelectedObjects() return selected end
+function getObjects() return scene end
+function getObjectFromGUID(g)
+    for _,o in ipairs(scene) do if o.getGUID()==g then return o end end
+end
+function printToColor(text,color) assert(color=="White") msg=text end
+function addContextMenuItem(label,cb) menu[label]=cb end
+local function copy(t)
+    if type(t)~="table" then return t end
+    local x={}
+    for k,v in pairs(t) do x[k]=copy(v) end
+    return x
+end
+JSON={encode=copy,decode=copy}
+local nextCardId=0
+local function card(id,x,down)
+    nextCardId=nextCardId+1
+    local guid=string.format("%06x",nextCardId)
+    local o={type="Card",resting=true,is_face_down=down or false,p={x=x,y=1,z=0},
+        r={x=0,y=0,z=down and 180 or 0},use_grid=true,use_snap_points=true,use_hands=true,
+        menu={},zones={},id=id}
+    function o.isDestroyed() return false end
+    function o.flip() o.is_face_down=not o.is_face_down o.r.z=o.is_face_down and 180 or 0 end
+    function o.getGMNotes() return "gway:poker:"..o.id end
+    local buttons={}
+    function o.getButtons() return buttons end
+    function o.createButton(args) args.index=#buttons table.insert(buttons,args) end
+    function o.removeButton(index) table.remove(buttons,index+1) end
+    function o.positionToLocal(p) return {x=p.x-o.p.x,y=p.y-o.p.y,z=p.z-o.p.z} end
+    function o.getGUID() return guid end
+    function o.getZones() return o.zones end
+    function o.getBoundsNormalized() return {size={x=2,y=0.05,z=3}} end
+    function o.getPosition() return o.p end
+    function o.getRotation() return o.r end
+    function o.setPosition(p) o.p=p end
+    function o.setRotation(r) o.r=r o.is_face_down=(r.z==180) end
+    function o.getLock() return o.locked end
+    function o.setLock(v) o.locked=v end
+    function o.clearContextMenu() o.menu={} end
+    function o.addContextMenuItem(label,cb) o.menu[label]=cb end
+    table.insert(scene,o)
+    return o
+end
+dofile("lua/Tomo.lua")
+onLoad("")
+local a,b,c,d,e,f=card("AS",0),card("KD",2,true),card("AD",4),card("10C",6),card("QH",8),card("JOKER_RED",10)
+local queue={}
+Wait={frames=function(fn) table.insert(queue,fn) end}
+local function drain() while #queue>0 do table.remove(queue,1)() end end
+local function create(list)
+    msg=nil
+    local old=scene
+    scene=list
+    -- Isolated scenario, with a fresh unexposed card in place of the previous one.
+    if not b.locked then onLoad("") end
+    b.r.z,b.is_face_down=180,true
+    onObjectDrop("White",b)
+    drain()
+    scene=old
+    return msg or ""
+end
+local function act(o,label,color)
+    msg=nil
+    o.menu[label](color or "White")
+    return msg
+end
+local function check(o) return act(o,"Consultar Poder") end
+onObjectDrop("White",a)
+drain()
+assert(not a.locked and not b.locked)
+create({a,b,c,d,e,f})
+assert(not b.is_face_down and not a.locked and not f.locked)
+c.is_face_down,c.r.z=true,180
+create({b,c})
+assert(not b.is_face_down and c.is_face_down)
+c.is_face_down,c.r.z=false,0
+b.p.y=2
+create({a,b})
+assert(not b.is_face_down and not a.locked)
+b.p.y=1
+b.zones={{}}
+create({a,b})
+assert(b.is_face_down and not a.locked)
+b.zones={}
+hand={b}
+create({a,b})
+assert(b.is_face_down and not a.locked)
+hand={}
+onObjectDrop("Blue",b)
+drain()
+assert(not a.locked)
+a.r.y=90
+assert(create({a,b})=="Amarre · Materiales 2 · Poder: 11 | Misterio, AD (As de Daga)")
+assert(not tryObjectEnterContainer(a,b) and not tryObjectRotate(a))
+assert(not act(a,"Consultar Poder","Blue"))
+assert(a.r.y==0 and a.getButtons()[1].label=="[11]")
+act(a,"Cruzar")
+assert(not b.menu["Cruzar"])
+act(a,"Alinear")
+act(b,"Cruzar")
+assert(b.r.y==90 and b.r.z==180 and b.is_face_down)
+assert(not b.menu["Cruzar"])
+assert(not a.menu["Cruzar"])
+assert(create({a,b})=="")
+act(b,"Revelar Misterio")
+assert(not a.getLock() and a.use_grid and b.use_snap_points and not b.use_hands and not b.is_face_down)
+local result=create({e,d,c,b,a})
+assert(result:find("Poder: 20 ",1,true) and result:find("AV %(As de Velo%)") and result:find("10H") and result:find("QC"))
+assert(not result:find("KD") and not result:find("KV"))
+for _,o in ipairs({b,a,c,d}) do act(o,"Cruzar") end
+assert(not e.menu["Cruzar"])
+act(c,"Mover amarre")
+onPlayerPing(Player.Blue,{x=10,z=10})
+assert(c.p.x==4)
+onPlayerPing(Player.White,{x=10,z=10})
+assert(a.p.x==6 and e.p.x==14 and b.p.z==10 and #scene==6)
+assert(b.r.y==90 and b.r.z==180 and not b.use_grid and not b.use_snap_points)
+local saved=onSave()
+assert(#saved.groups==1 and #saved.groups[1].items==5)
+onLoad(saved)
+assert(check(c):find("Poder: 10★♦♠♣ ",1,true))
+act(b,"Alinear")
+for _,o in ipairs({a,b,c,d,e}) do assert(o.r.y==0 and o.p.z==10) end
+assert(b.r.z==180 and a.p.x==6 and e.p.x==14)
+b.r.z,b.is_face_down=0,false
+assert(check(c):find("exactamente"))
+b.r.z,b.is_face_down=180,true
+a.p.x=7
+assert(check(c):find("alteradas"))
+a.p.x=6
+d.r.y=45
+assert(check(b):find("Giro"))
+d.r.y=0
+f.id="AS"
+assert(check(b):find("duplicada"))
+f.id="JOKER_RED"
+act(b,"Revelar Misterio")
+f.p.x,f.p.z=8,12
+assert(create({b,f})=="Amarre · Materiales 2 · Poder: 0 | Misterio, Joker")
+act(b,"Revelar Misterio")
+for _,v in ipairs({{"2H",2},{"JC",10},{"QD",10},{"KS",10}}) do
+    f.id=v[1]
+    assert(create({b,f}):find("Poder: "..v[2].." "))
+    act(b,"Revelar Misterio")
+end
+saved.groups[1].items[2].guid=saved.groups[1].items[1].guid
+onLoad(saved)
+assert(#onSave().groups==0)
+print("El Tomo del Poder passed")
+
+local pointer={x=0,y=1,z=0}
+function Player.White.getHoverObject() return a end
+function Player.White.getPointerPosition() return pointer end
+function a.getScale() return {x=1,y=1,z=1} end
+function a.positionToLocal(p) return p end
+function a.getVectorLines() return a.lines or {} end
+function a.setVectorLines(lines) a.lines=lines end
+onScriptingButtonDown(1,"Blue")
+onScriptingButtonDown(1,"White")
+pointer.x=0.3
+onUpdate()
+onScriptingButtonUp(1,"White")
+assert(#a.lines==1 and a.lines[1].points[2].x==0.3)
+a.r.y=90
+a.p.x=50
+onLoad(onSave())
+assert(#a.lines==1 and a.lines[1].points[2].x==0.3)
+onObjectPickUp("White",a)
+a.is_face_down=true
+hand={a}
+onScriptingButtonDown(1,"White")
+for i=1,15 do onUpdate() end
+assert(#a.lines==0)
+hand={}
+a.is_face_down=false
+for i=1,15 do onUpdate() end
+assert(#a.lines==1)
+onScriptingButtonDown(2,"White")
+assert(#a.lines==0)
+print("Tomo ink passed")
+
+local function status()
+    menu["Estado del Tomo"]("White")
+    return msg
+end
+onLoad("")
+b.r.z,b.is_face_down=180,true
+a.p.x,a.r.y=6,0
+a.is_face_down=false
+assert(status():find("Ofrenda · AD") and not status():find("KV"))
+assert(not status():find("Materiales"))
+assert(create({a,b}):find("Poder"))
+assert(status():find("Materiales 2") and not status():find("Ofrenda · AD"))
+a.p.x=9
+assert(not status():find("Materiales") and status():find("Ofrenda · AD"))
+a.p.x=6
+hand={c}
+assert(not status():find("AV %("))
+hand={}
+local deck={type="Deck",is_face_down=true,resting=true,ids={"2S","3S","4S"}}
+function deck.getGUID() return "d00000" end
+function deck.getPosition() return {x=-20,y=1,z=0} end
+function deck.getBoundsNormalized() return {size={y=0.15}} end
+function deck.getQuantity() return #deck.ids end
+function deck.getZones() return {} end
+function deck.getObjects()
+    local list={}
+    for _,id in ipairs(deck.ids) do table.insert(list,{gm_notes="gway:poker:"..id}) end
+    return list
+end
+function deck.takeObject(args)
+    assert(args.index==0)
+    local o=card(table.remove(deck.ids,1),0,true)
+    if #deck.ids==1 then
+        deck.remainder=card(table.remove(deck.ids,1),0,true)
+        deck.type="Consumed"
+        deck.getPosition=function() return {x=100,z=100} end
+    end
+    Wait.frames(function() args.callback_function(o) end)
+end
+table.insert(scene,deck)
+selected={deck}
+menu["Preparar mazo del Tomo"]("White")
+while #queue>0 do table.remove(queue,1)() end
+local function pile(i) return onSave().piles[i or 1] end
+local function at(i,index) return getObjectFromGUID(pile(i).cards[index or 1].guid) end
+local function moveAside(o) o.p.x=60 end
+local function signal(o) onPlayerPing(Player.White,o.p,o) end
+local function put(o,p)
+    selected={o}
+    menu["Insertar Ofrenda"]("White")
+    signal(p)
+end
+assert(#pile().cards==3 and at(1).id=="2S" and not at(1).menu["Extraer cartas boca arriba"])
+local count=#scene
+act(a,"Devolver amarre")
+onChat("!orden 11",Player.White)
+signal(at(1))
+assert(#pile().cards==3 and a.menu["Consultar Poder"])
+act(a,"Devolver amarre")
+onChat("!orden 12",Player.White)
+signal(at(1))
+assert(at(1)==b and at(1,2)==a and not a.menu["Consultar Poder"])
+assert(#pile().cards==5 and not pile().cards[1].up and pile().cards[2].up)
+act(b,"Revelar carta superior","Blue")
+assert(not pile().reveal)
+act(b,"Revelar carta superior")
+onLoad(onSave())
+assert(pile().reveal==b.getGUID() and b.r.z==0 and not pile().cards[1].up)
+onObjectRandomize(b,"White")
+assert(not pile().reveal and at(1,5)==a and at(1).r.z==180)
+assert(pile().cards[5].up and not pile().cards[1].up)
+act(at(1),"Extraer fondo")
+assert(a.r.z==0 and not a.locked and #pile().cards==4)
+moveAside(a)
+local top=at(1)
+act(top,"Revelar carta superior")
+act(top,"Extraer cartas boca arriba")
+assert(not top.locked and top.r.z==0 and #pile().cards==3 and not pile(2))
+moveAside(top)
+local one,two,three=at(1),at(1,2),at(1,3)
+put(a,one)
+put(c,a)
+assert(at(1)==c and at(1,2)==a and #pile().cards==5)
+assert(tryObjectRandomize(c,"White")==false)
+assert(at(1,4)==c and at(1,5)==a)
+one,two,three=at(1),at(1,2),at(1,3)
+act(one,"Revelar carta superior")
+act(one,"Extraer cartas boca arriba")
+onLoad(onSave())
+assert(#pile().cards==2 and at(1)==two and at(1,2)==three)
+assert(#pile(2).cards==3 and at(2)==one and at(2,2)==c and at(2,3)==a)
+assert(not at(1).menu["Extraer cartas boca arriba"])
+assert(at(2).r.z==0 and at(1).r.z==180 and #scene==count)
+act(at(2),"Extraer cartas boca arriba")
+assert(#onSave().piles==2 and at(2)==one and at(2,2)==c and at(2,3)==a and #scene==count)
+act(at(1),"Extraer superior")
+assert(two.r.z==180 and not two.locked and at(1)==three)
+print("Tomo piles and offerings passed")
+
+-- Natural gesture on the complete table, without selection or a menu.
+local generated={}
+Player.White.seated=true
+function stringColorToRGB(c) assert(c=="White") return {r=1,g=1,b=1} end
+local effects,pulses={},0
+function spawnObject(args)
+    if args.type=="BlockSquare" then
+        local particle={type="Block"}
+        if args.sound then pulses=pulses+1 end
+        function particle.getGMNotes() return particle.tag end
+        function particle.setGMNotes(tag) particle.tag=tag end
+        function particle.setPosition(p) particle.p=p end
+        function particle.setLock(v) particle.locked=v end
+        function particle.setColorTint(v) particle.tint=v end
+        function particle.isDestroyed() return particle.removed end
+        function particle.destruct() particle.removed=true end
+        table.insert(effects,particle)
+        args.callback_function(particle)
+        return particle
+    end
+    assert(args.type=="PlayerPawn" and not args.snap_to_grid)
+    local pawn={type="Figurine",removed=false}
+    local guid=string.format("aa%04x",#generated+1)
+    function pawn.getGUID() return guid end
+    function pawn.getGMNotes() return pawn.notes end
+    function pawn.setGMNotes(v) pawn.notes=v end
+    function pawn.setColorTint(t) pawn.tint=t end
+    function pawn.getPosition() return pawn.p end
+    function pawn.setPosition(p) pawn.p=p end
+    function pawn.setLock(v) pawn.locked=v end
+    function pawn.isDestroyed() return pawn.removed end
+    function pawn.destruct() assert(not pawn.removed) pawn.removed=true end
+    table.insert(scene,pawn)
+    table.insert(generated,pawn)
+    args.callback_function(pawn)
+    return pawn
+end
+drain()
+effects,pulses={},0
+local v=card("6C",90)
+local w=card("7H",92)
+local mystery=card("8D",94,true)
+selected={}
+onObjectDrop("White",v)
+onObjectDrop("White",w)
+drain()
+assert(not v.locked and not w.locked)
+mystery.resting=false
+onObjectDrop("White",mystery)
+table.remove(queue,1)()
+assert(mystery.is_face_down and not mystery.locked)
+mystery.resting=true
+drain()
+assert(v.locked and w.locked and mystery.is_face_down and check(w):find("Poder: 13 "))
+assert(#effects==8 and pulses==1)
+for _,o in ipairs(effects) do assert(o.removed and o.locked) end
+local dialog,initial
+function Player.White.showInputDialog(_,value,cb) initial,dialog=value,cb end
+act(w,"Nombrar Amarre","Blue")
+assert(not dialog)
+act(mystery,"Nombrar Amarre")
+assert(initial=="")
+dialog("Desconocido","Blue")
+assert(not onSave().groups[1].name)
+dialog("Luz","White")
+act(v,"Nombrar Amarre")
+assert(initial=="Luz")
+for _,invalid in ipairs({"<b>Nombre</b>","[ff0000]","dos\nfilas",string.rep("x",33)}) do
+    dialog(invalid,"White")
+    assert(onSave().groups[1].name=="Luz")
+end
+dialog(string.rep("★",32),"White")
+assert(onSave().groups[1].name==string.rep("★",32))
+dialog(string.rep("★",33),"White")
+assert(onSave().groups[1].name==string.rep("★",32))
+dialog("  Máscara de otoño ♠♣♥♦★  ","White")
+local function label()
+    assert(#mystery.getButtons()==0 and #v.getButtons()+#w.getButtons()==1)
+    local carrier=#v.getButtons()==1 and v or w
+    local button=carrier.getButtons()[1]
+    assert(button.label=="Máscara de otoño ♠♣♥♦★ [13]" and button.tooltip==button.label and button.width==0 and button.height==0)
+    return carrier.p.x+button.position.x,carrier.p.z+button.position.z
+end
+local x,z=label()
+assert(x==92 and z>1.5 and status():find("Máscara de otoño"))
+local pawn=generated[1]
+assert(#generated==1 and not pawn.locked and pawn.interactable and pawn.tint.r==1 and pawn.p.x==94 and status():find("Máscara"))
+onLoad(onSave())
+assert(onSave().groups[1].name=="Máscara de otoño ♠♣♥♦★")
+assert(check(w):find("Poder: 13 ",1,true))
+assert(#generated==1 and not pawn.removed and #effects==8 and pulses==1)
+act(w,"Mover amarre")
+onPlayerPing(Player.White,{x=122,z=20})
+local movedX,movedZ=label()
+assert(movedX==x+30 and math.abs(movedZ-z-20)<0.001)
+assert(pawn.p.x==124 and pawn.p.z==20 and pawn.p.y>mystery.p.y)
+act(w,"Mover amarre")
+onPlayerPing(Player.White,{x=92,z=0})
+local extra=card("9H",96,true)
+onObjectDrop("White",extra)
+drain()
+assert(not extra.is_face_down and not extra.locked and mystery.is_face_down and w.locked)
+extra=card("9C",150,true)
+onObjectDrop("White",extra)
+onObjectPickUp("White",extra)
+drain()
+assert(extra.is_face_down)
+onObjectDrop("White",extra)
+drain()
+assert(not extra.is_face_down and status():find("Ofrenda · 9H"))
+print("Natural drop passed")
+
+Player.Action={FlipOver=1,Randomize=2,Select=3,FlipIncrementalLeft=4,FlipIncrementalRight=5}
+assert(not onPlayerAction(Player.White,1,{v}))
+assert(not tryObjectRotate(v,0,180,"White",0,0))
+assert(not v.menu["Devolver Misterio a la mano"])
+function Player.White.getHandCount() return 1 end
+function Player.White.getHandTransform() return {position={x=-70,y=1,z=0}} end
+act(v,"Nombrar Amarre")
+dialog("","White")
+assert(#v.getButtons()+#w.getButtons()==1)
+assert((v.getButtons()[1] or w.getButtons()[1]).label=="[13]")
+dialog("Luna","White")
+act(mystery,"Devolver Misterio a la mano")
+dialog("Caducado","White")
+assert(#v.getButtons()+#w.getButtons()==0 and not status():find("Luna"))
+hand={mystery}
+drain()
+assert(#effects==16 and pulses==3 and pawn.removed)
+assert(mystery.p.x==-70 and mystery.is_face_down and mystery.use_hands)
+assert(not v.locked and not w.locked and not v.use_hands and not w.use_hands)
+assert(not status():find("8V") and not status():find("Materiales"))
+onLoad(onSave())
+assert(mystery.is_face_down and mystery.p.x==-70 and not tryObjectRotate(v,0,180,"White",0,0))
+v.p.x=-70
+hand={mystery,v}
+onObjectEnterZone({},v)
+drain()
+assert(v.p.x==90 and not v.use_hands and mystery.p.x==-70)
+hand={}
+v.flip()
+onObjectRotate(v)
+drain()
+assert(not v.is_face_down)
+mystery.p.x=88
+onObjectDrop("White",mystery)
+drain()
+assert(mystery.locked and v.locked)
+assert(not onPlayerAction(Player.White,1,{mystery}))
+assert(#generated==2 and generated[2].removed)
+assert(not mystery.is_face_down and not mystery.locked and not v.locked and not w.locked)
+assert(not mystery.use_hands and not tryObjectRotate(mystery,0,180,"White",0,0))
+local other=card("unmanaged",200)
+assert(tryObjectRotate(other,0,180,"White",0,0))
+assert(onPlayerAction(Player.White,1,{other}))
+print("Tomo reveal and hand guards passed")
+
+for _,size in ipairs({2,4,5,6}) do
+    local root=card("A"..size,250+size*20,true)
+    root.id=({"3C","4C","5C","7C","8C","9S"})[size]
+    local testScene={root}
+    for i=1,size-1 do
+        local visible=card(tostring(i+1).."D",root.p.x+2*i)
+        table.insert(testScene,visible)
+    end
+    local old=scene
+    scene=testScene
+    onObjectDrop("White",root)
+    drain()
+    assert(#generated==2 and root.is_face_down==(size<=5))
+    if size<=5 then
+        assert(root.locked)
+        local visible=testScene[2]
+        visible.createButton({click_function="other"})
+        local note=visible.getGMNotes()
+        act(root,"Nombrar Amarre")
+        dialog("Río","White")
+        act(visible,"Cruzar")
+        assert(#visible.getButtons()==2 and visible.getButtons()[2].rotation[2]==-90)
+        act(root,"Alinear")
+        assert(#visible.getButtons()==2 and visible.getButtons()[2].rotation[2]==0)
+        act(root,"Revelar Misterio")
+        assert(#visible.getButtons()==1 and visible.getButtons()[1].click_function=="other")
+        assert(visible.getGMNotes()==note)
+    else
+        for _,o in ipairs(scene) do assert(not o.locked and not o.is_face_down) end
+    end
+    scene=old
+end
+print("Máscara pawn passed")
+
+-- No inferred seat, and no removal of an unrelated figurine.
+local unrelated={type="Figurine"}
+function unrelated.getGUID() return "ffbbaa" end
+function unrelated.getGMNotes() return "" end
+function unrelated.destruct() error("unrelated pawn removed") end
+local root=card("5H",410,true)
+local left=card("6H",408)
+local right=card("8H",412)
+scene={root,left,right,unrelated}
+Player.White.seated=false
+onObjectDrop("White",root)
+drain()
+assert(#generated==2 and root.locked and status():find("Máscara"))
+act(root,"Revelar Misterio")
+assert(not root.locked)
+print("Unseated creator passed")
+
+-- Draw Hand must use the invoking non-host's hand, never White's.
+Player.Blue.seated=true
+Player.Blue.steam_id="blue-seat"
+function Player.White.getHandObjects() error("wrong destination") end
+function printToColor(text,color) assert(color=="Blue" or color=="White") msg=text end
+local function drawCase(have,size,block,temporary,want)
+    scene,hand={},{}
+    local list={}
+    for i=1,size do
+        local o=card((i+1).."C",0,true)
+        function o.deal(n,color,index)
+            assert(n==1 and color=="Blue" and index==1 and o.use_hands and not o.locked)
+            Wait.frames(function() table.insert(hand,o) end,1)
+        end
+        list[i]={guid=o.getGUID(),up=not temporary and block==i,grid=true,snap=true,hands=true}
+    end
+    for i=1,have do table.insert(hand,{type="Card"}) end
+    local p={x=0,y=1,z=0,step=0.06,cards=list}
+    if temporary then p.reveal=list[1].guid end
+    onLoad({version=1,groups={},piles={p}})
+    local top=at(1)
+    msg=nil
+    top.menu["Draw Hand"]("Blue")
+    if #queue>0 and pile() then at(1).menu["Draw Hand"]("Blue") end
+    drain()
+    assert(#hand==have+want)
+    assert((pile() and #pile().cards or 0)==size-want)
+    if block then assert(msg:find("visible") and at(1)==scene[block]) end
+    for i=1,want do assert(hand[have+i]==scene[i]) end
+end
+drawCase(0,7,nil,false,5)
+drawCase(3,4,nil,false,2)
+drawCase(5,2,nil,false,0)
+drawCase(6,2,nil,false,0)
+drawCase(0,2,nil,false,2)
+drawCase(0,3,1,true,0)
+drawCase(0,3,1,false,0)
+drawCase(0,4,3,false,2)
+print("Draw Hand passed")
+
+-- Only a completed Pase from hand/deck to a public Ofrenda gets a name.
+assert(#chat==1 and chat[1]=="White: Jalar la Palanca")
+chat={}
+scene,hand={},{}
+Player.White.seated=true
+Player.White.steam_id="white-seat"
+Player.White.steam_name="Rafael"
+local whiteHand={}
+function Player.White.getHandObjects() return whiteHand end
+function Player.getAvailableColors() return {"White","Blue"} end
+Player.Blue.steam_name="Azul"
+Player.Action.PickUp=6
+onLoad("")
+menu["Nombre del personaje"]("White")
+dialog("Aristóteles Palimpsesto III","White")
+onLoad(onSave())
+local offer=card("8C",0)
+local function fromHandToTable(o,color)
+    if color=="White" then whiteHand={o} else hand={o} end
+    onPlayerAction(Player[color],Player.Action.PickUp,{o})
+    whiteHand,hand={},{}
+    onObjectPickUp(color,o)
+    onObjectDrop(color,o)
+end
+offer.resting=false
+fromHandToTable(offer,"White")
+table.remove(queue,1)()
+assert(#chat==0)
+offer.resting=true
+onObjectDrop("White",offer)
+drain()
+assert(#chat==1 and chat[1]=="Aristóteles Palimpsesto III: Hacer una Ofrenda → Ocho de Hilos")
+onObjectPickUp("White",offer)
+onObjectDrop("White",offer)
+drain()
+onLoad(onSave())
+drain()
+assert(#chat==1)
+local blue=card("2D",20)
+fromHandToTable(blue,"Blue")
+drain()
+assert(#chat==2 and chat[2]=="Azul: Hacer una Ofrenda → Dos de Velos")
+local hidden=card("KD",2,true)
+fromHandToTable(hidden,"White")
+drain()
+assert(hidden.locked and #chat==2)
+act(hidden,"Revelar Misterio")
+drain()
+assert(#chat==2)
+local private=card("QH",40)
+fromHandToTable(private,"Blue")
+hand={private}
+drain()
+assert(#chat==2)
+hand={}
+local direct=card("AS",60)
+onObjectLeaveContainer({type="Deck"},direct)
+onObjectPickUp("White",direct)
+onObjectDrop("White",direct)
+drain()
+assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Jalar la Palanca → As de Daga")
+local cancelled=card("3D",80)
+fromHandToTable(cancelled,"Blue")
+onObjectEnterContainer({type="Deck"},cancelled)
+drain()
+assert(#chat==3)
+local pass=card("5S",100)
+fromHandToTable(pass,"White")
+onLoad(onSave())
+drain()
+assert(#chat==3)
+local drawn=card("JC",120,true)
+local pileData={x=120,y=1,z=0,step=0.06,cards={{guid=drawn.getGUID(),up=false,grid=true,snap=true,hands=true}}}
+onLoad({version=1,groups={},piles={pileData}})
+act(drawn,"Extraer superior")
+assert(#chat==3)
+drain()
+assert(#chat==4 and chat[4]=="Rafael: Jalar la Palanca")
+pileData.cards[1].up=true
+onLoad({version=1,groups={},piles={pileData}})
+act(drawn,"Extraer superior")
+drain()
+assert(#chat==5 and chat[5]=="Rafael: Jalar la Palanca → Jota de Hilos")
+local groupA,groupB=card("2H",180),card("3H",200)
+hand={groupA,groupB}
+onPlayerAction(Player.Blue,Player.Action.PickUp,hand)
+hand={}
+for _,o in ipairs({groupA,groupB}) do onObjectPickUp("Blue",o) onObjectDrop("Blue",o) end
+drain()
+assert(#chat==5)
+local turned=card("10H",250,true)
+fromHandToTable(turned,"White")
+drain()
+assert(not turned.is_face_down and #chat==6 and chat[6]=="Rafael: Hacer una Ofrenda → Diez de Copas")
+local viaHand=card("7C",290)
+onObjectLeaveContainer({type="Deck"},viaHand)
+onObjectEnterZone({type="Hand"},viaHand)
+hand={viaHand}
+drain()
+assert(#chat==6)
+fromHandToTable(viaHand,"Blue")
+drain()
+assert(#chat==7 and chat[7]=="Azul: Hacer una Ofrenda → Siete de Hilos")
+local foreign=card("4C",310)
+hand={foreign}
+onPlayerAction(Player.White,Player.Action.PickUp,{foreign})
+onObjectPickUp("White",foreign)
+hand={}
+onObjectDrop("White",foreign)
+drain()
+assert(#chat==7)
+local secret=card("9D",330,true)
+fromHandToTable(secret,"Blue")
+drain()
+assert(#chat==7)
+print("Tomo public action log passed")
+
+for _,case in ipairs({
+    {{"AS","AH"},12}, {{"AS","AD","9C"},21}, {{"AC","KH"},21},
+    {{"AS","AH","JD"},12}, {{"JH","QC","KS"},12},
+    {{"10S","6D","5H"},21}, {{"10S","6D","6H"},20}, {{"10S","9D","6H"},17},
+    {{"9H","8D","6S","AC"},18},
+    {{"5D","6S"},11},
+}) do
+    scene,hand,whiteHand={},{},{}
+    onLoad("")
+    local mystery=card("AC",0,true)
+    for i,id in ipairs(case[1]) do
+        if id=="AC" then mystery.id="AD" end
+        card(id,2*i)
+    end
+    onObjectDrop("White",mystery)
+    drain()
+    local result=check(mystery)
+    assert(result:find("Poder: "..case[2].." | Misterio, ",1,true),result)
+    assert(not result:find(mystery.id=="AC" and "As de Hilo" or "As de Velo",1,true))
+    onLoad(onSave())
+    assert(check(mystery)==result)
+end
+print("Blackjack Poder passed")
+
+-- Two independent Máscaras for one seated player.
+scene,hand,whiteHand,chat={},{},{},{}
+onLoad("")
+local function mask(x,first,second,third)
+    local root=card(first,x,true)
+    card(second,x+2)
+    card(third,x+4)
+    onObjectDrop("White",root)
+    drain()
+    return root,generated[#generated]
+end
+local m1,p1=mask(0,"AS","2S","3S")
+local m2,p2=mask(20,"KH","4H","5H")
+local named=card("8C",40)
+local count=#generated
+local g1,g2=onSave().groups[1],onSave().groups[2]
+assert(g1.origin_mask_id~=g2.origin_mask_id and p1~=p2 and g1.creator==g2.creator)
+assert(g1.pawn==p1.getGUID() and g2.pawn==p2.getGUID())
+assert(onPlayerAction(Player.White,Player.Action.PickUp,{p1}))
+assert(not onPlayerAction(Player.Blue,Player.Action.PickUp,{p1}))
+local function aim(p,o,color)
+    p.setPosition({x=o.p.x,y=o.p.y+0.1,z=o.p.z})
+    onObjectDrop(color or "White",p)
+end
+aim(p1,named,"Blue")
+assert(#chat==0 and p1.p.x==0)
+aim(p1,named)
+aim(p1,named)
+assert(#chat==1 and chat[1]=="Rafael: Apuntar → Ocho de Hilos")
+assert(onSave().groups[1].target_id==named.getGUID())
+act(m2,"Nombrar Amarre")
+dialog("La Luna","White")
+aim(p1,m2)
+assert(#chat==2 and chat[2]=="Rafael: Apuntar → Máscara de Poder 9 (La Luna)")
+assert(onSave().groups[1].target_id==g2.id and onSave().groups[1].target_type=="Amarre")
+onLoad(onSave())
+assert(#generated==count and p1.p.x>20 and p1.p.x<21 and #chat==2)
+act(m2,"Mover amarre")
+onPlayerPing(Player.White,{x=30,z=10})
+assert(p1.p.z==10 and p2.p.z==10)
+aim(p1,m1)
+assert(not onSave().groups[1].target_id and p1.p.x==0 and #chat==2)
+local mirror=card("AC",80,true)
+card("10D",82)
+card("9D",84)
+card("6D",86)
+onObjectDrop("White",mirror)
+drain()
+aim(p1,mirror)
+assert(chat[3]=="Rafael: Apuntar → Amarre de Poder 17")
+aim(p1,m1)
+act(mirror,"Nombrar Amarre")
+dialog("Espejo","White")
+aim(p1,mirror)
+assert(chat[4]=="Rafael: Apuntar → Amarre de Poder 17 (Espejo)")
+act(mirror,"Revelar Misterio")
+assert(not onSave().groups[1].target_id and p1.p.x==0)
+aim(p1,named)
+local function destroy(o)
+    onObjectDestroy(o)
+    for i,v in ipairs(scene) do if o==v then table.remove(scene,i) break end end
+    drain()
+end
+destroy(named)
+assert(not onSave().groups[1].target_id and p1.p.x==0)
+aim(p1,m2)
+destroy(m2)
+assert(p2.removed and not p1.removed and p1.p.x==0 and not onSave().groups[1].target_id)
+local target=card("6H",50)
+aim(p1,target)
+assert(p1.p.x==50)
+destroy(m1)
+assert(p1.removed and #onSave().groups==0 and #generated==count)
+print("Independent Máscara targets passed")
+
+-- Active values and suit symbols always follow saved Material order.
+local function polarized(ids)
+    scene,hand,whiteHand={}, {}, {}
+    onLoad("")
+    local list={}
+    for i,id in ipairs(ids) do list[i]=card(id,2*i,i==1) end
+    onObjectDrop("White",list[1])
+    drain()
+    return list
+end
+local function caption(list,expected)
+    local button=list[2].getButtons()[1]
+    assert(button and button.label==expected and button.tooltip==expected,button and button.label)
+    assert(#list[1].getButtons()==0)
+end
+local function tap(list,i) act(list[i],"Cruzar") end
+local x=polarized({"KS","AD","9H"})
+caption(x,"[20]")
+act(x[3],"Nombrar Amarre")
+dialog("Espejo","White")
+caption(x,"Espejo [20]")
+tap(x,3)
+caption(x,"Espejo [11♥]")
+tap(x,1)
+caption(x,"Espejo [11★♥]")
+assert(not check(x[2]):find("♠",1,true) and not check(x[2]):find("KD",1,true))
+assert(not x[2].menu["Cruzar"])
+x[2].spawning=true
+onLoad(onSave())
+x[2].spawning=false
+drain()
+caption(x,"Espejo [11★♥]")
+act(x[1],"Alinear")
+caption(x,"Espejo [20]")
+x=polarized({"7H","10D","QC","5S"})
+caption(x,"[17]")
+tap(x,4)
+caption(x,"[20♠]")
+tap(x,3)
+caption(x,"[10♣♣♠]")
+tap(x,2)
+caption(x,"[0♦♣♣♠]")
+act(x[2],"Alinear")
+caption(x,"[17]")
+x=polarized({"4D","AS","AH","JC"})
+caption(x,"[12]")
+tap(x,4)
+caption(x,"[12♣♣]")
+tap(x,2)
+caption(x,"[11♠♣♣]")
+x=polarized({"KD","JOKER_RED","KH","6D","JOKER_BLACK"})
+caption(x,"[16]")
+tap(x,5)
+tap(x,3)
+tap(x,2)
+tap(x,1)
+caption(x,"[6★★♥♥★]")
+assert(not x[4].menu["Cruzar"])
+onLoad(onSave())
+caption(x,"[6★★♥♥★]")
+act(x[1],"Alinear")
+caption(x,"[16]")
+print("Polarized Poder passed")
+
+local function flags(n,turned)
+    local snapshot=tomoSnapshot()
+    assert(#snapshot.groups==1 and not snapshot.loading)
+    local g=snapshot.groups[1]
+    assert(g.size==n and g.aligned==n-turned and not g.cards and not g.items)
+    assert(g.active==(turned>0) and g.crossed==(turned>0))
+    assert(g.fully_crossed==(turned==n-1))
+    local label=turned==0 and "Pasivo" or (turned==n-1 and "Activo · Totalmente Cruzado" or "Activo · Cruzado")
+    assert(status():find(label,1,true))
+end
+for n=2,5 do
+    local ids={"QS","JOKER_RED","7H","2D","3C"}
+    while #ids>n do table.remove(ids) end
+    local cards=polarized(ids)
+    flags(n,0)
+    local stale=cards[n].menu["Cruzar"]
+    assert(stale and not cards[n].menu["Alinear"])
+    for i=1,n-1 do
+        tap(cards,i)
+        flags(n,i)
+        assert(not cards[i].menu["Cruzar"] and cards[i].menu["Alinear"])
+        assert((cards[n].menu["Cruzar"]~=nil)==(i<n-1))
+    end
+    assert(not cards[n].menu["Cruzar"] and cards[n].menu["Alinear"])
+    msg=nil
+    stale("White")
+    assert(msg:find("alineada") and cards[n].r.y==0)
+    onLoad(onSave())
+    assert(not cards[n].menu["Cruzar"] and cards[n].menu["Alinear"])
+    flags(n,n-1)
+    act(cards[n],"Alinear")
+    flags(n,0)
+    for _,o in ipairs(cards) do assert(o.menu["Cruzar"] and not o.menu["Alinear"]) end
+    tap(cards,2)
+    flags(n,1)
+    assert(tomoSnapshot().groups[1].display:find("★",1,true))
+end
+print("Tomo crossing states passed")
+
+-- Five cards: every aligned visible Material counts, even above 21.
+x=polarized({"KS","10C","10D","5H","4S"})
+caption(x,"[13]")
+tap(x,5)
+caption(x,"[17♠]")
+tap(x,4)
+caption(x,"[20♥♠]")
+onLoad(onSave())
+caption(x,"[20♥♠]")
+act(x[1],"Alinear")
+caption(x,"[13]")
+x=polarized({"KS","AC","10D","5H","4S"})
+caption(x,"[20]")
+tap(x,3)
+caption(x,"[20♦]") -- Ace now counts as eleven.
+for n=2,10 do
+    x=polarized({"KS","10C","10D","10H",n.."S"})
+    local expected=12-n
+    assert(tomoSnapshot().groups[1].power==expected)
+    caption(x,"["..expected.."]")
+end
+caption(x,"[2]") -- Four tens, sum 40.
+print("Tomo five-card scoring passed")
