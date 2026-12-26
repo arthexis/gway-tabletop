@@ -202,8 +202,8 @@ end
 -- Only completed actions with an agreed public name may reach chat.
 -- Internal tokens are not serialized and never contain a rank or hand data.
 local vocabulary={
-    Pase={hand={offering="Hacer una Ofrenda"},deck={offering="Jalar la Palanca"}},
-    Suerte={}
+    Pase={hand={offering="Hacer una Ofrenda",transfer="Forjar un Pacto"},deck={offering="Tentar el Velo"}},
+    Suerte={deck={amarre="Jalar la Palanca"}}
 }
 local origins={}
 local characters={}
@@ -228,13 +228,14 @@ local function displayName(color)
 end
 
 local function announce(move,destination,o)
-    local kind=move.count==1 and "Pase" or "Suerte"
+    if move.count~=1 then return end
+    local kind=destination=="amarre" and "Suerte" or "Pase"
     local route=vocabulary[kind][move.source]
     local label=route and route[destination]
     if label and not move.sent then
         move.sent=true
-        local face=publicFace(o)
-        if move.source=="hand" and not face then return end
+        local face=destination=="offering" and publicFace(o)
+        if destination=="offering" and not face then return end
         printToAll(move.actor..": "..label..(face and " → "..face or ""))
     end
 end
@@ -245,14 +246,67 @@ local function startMove(o,source,color,count)
     origins[o]={source=source,color=color,count=count or 1,actor=color and displayName(color)}
 end
 
-local function fromHand(o,color,count)
-    if o.type~="Card" or anchor(o) or not color or not Player[color] then return end
-    local player=Player[color]
-    for i=1,player.getHandCount() do
-        for _,held in ipairs(player.getHandObjects(i)) do
-            if held==o then startMove(o,"hand",color,count) return end
+-- Custody changes only. No card data belongs in the public receipt.
+local function handSeat(o)
+    local seat
+    for _,color in ipairs(Player.getAvailableColors()) do
+        local p=Player[color]
+        for i=1,p.getHandCount() do
+            for _,held in ipairs(p.getHandObjects(i)) do
+                if held==o then
+                    if seat then return nil end
+                    seat=color
+                end
+            end
         end
     end
+    return seat
+end
+
+local function finishTransfer(o,color)
+    local move=origins[o]
+    if not move or move.source~="hand" then return end
+    origins[o]=nil
+    if move.sent or move.count~=1 or move.color~=color or not move.sender
+        or accountId(color)~=move.sender or anchor(o) then return end
+    local recipient=handSeat(o)
+    if not recipient or recipient==color then return end
+    local id=accountId(recipient)
+    if not id or id==move.sender then return end
+    move.sent=true
+    printToAll(move.actor..": "..vocabulary.Pase.hand.transfer.." → "..displayName(recipient))
+end
+
+local function fromHand(o,color,count)
+    if o.type~="Card" or anchor(o) or not color or not Player[color] then return end
+    if handSeat(o)==color then
+        startMove(o,"hand",color,count)
+        if origins[o] then origins[o].sender=accountId(color) end
+    end
+end
+
+-- LeaveContainer alone says nothing about which end was drawn.
+local tops={}
+local function observeDeck(deck)
+    tops[deck]=nil
+    if loading or not deck.is_face_down or not deck.getObjects or not publicTable(deck) then return end
+    local cards=deck.getObjects()
+    local first=cards[1]
+    if #cards>=2 and first.guid and identity(first.gm_notes) then
+        tops[deck]=first.guid
+    end
+end
+
+local function priorOfferings()
+    local prior={}
+    for _,v in ipairs(getObjects()) do
+        if v.type=="Card" and not v.is_face_down and v.resting and not v.spawning and not v.held_by_color
+            and not owner[v.getGUID()] and not stacked[v.getGUID()] and not drops[v.getGUID()]
+            and not origins[v] and identity(v.getGMNotes()) and publicTable(v) and not linked(v) then
+            prior[v.getGUID()]=true
+        end
+    end
+    return prior
 end
 
 function onObjectLeaveContainer(container,o)
@@ -266,15 +320,19 @@ function onObjectLeaveContainer(container,o)
         end
         if lane=="up" then well.members[o.getGUID()]=nil o.use_hands=false end
     end
-    if container.type~="Deck" or loading then return end
+    local top=tops[container]
+    tops[container]=nil
+    if container.type~="Deck" or loading or not top or top~=o.getGUID() or lane=="up" then return end
     startMove(o,"deck",o.held_by_color)
+    if origins[o] then origins[o].prior=priorOfferings() end
     local move=origins[o]
     if move then Wait.frames(function()
         if origins[o]==move and not o.isDestroyed() and not o.held_by_color and not drops[o.getGUID()] then origins[o]=nil end
     end,3) end
 end
 
-function onObjectEnterContainer(_,o)
+function onObjectEnterContainer(container,o)
+    tops[container]=nil
     origins[o]=nil
     drops[o.getGUID()]=nil
 end
@@ -313,10 +371,13 @@ function onObjectPickUp(color,o)
     drops[o.getGUID()]=nil
     eraseDisplay(o)
 end
-function onObjectEnterZone(_,o)
+function onObjectEnterZone(zone,o)
     local pair,lane=linked(o)
     if pair and lane=="down" and o.type=="Card" and not publicTable(o) then pair.down=nil end
-    origins[o]=nil
+    local move=origins[o]
+    if move and move.source=="hand" and zone and zone.type=="Hand" then
+        move.enteredHand=true
+    else origins[o]=nil end
     eraseDisplay(o)
     if anchor(o) then Wait.frames(function()
         if not o.isDestroyed() and not stacked[o.getGUID()] then reconcile(o) end
@@ -343,7 +404,9 @@ function onUpdate()
     sample()
     ticks=ticks+1
     if ticks%15~=0 or loading then return end
+    tops={}
     for _,o in ipairs(getObjects()) do
+        if o.type=="Deck" then observeDeck(o) end
         if o.type=="Card" and not stacked[o.getGUID()] then reconcile(o) end
     end
     for i=#groups,1,-1 do releaseExposed(groups[i]) end
@@ -869,8 +932,10 @@ local function extract(p,color,which)
     if #out==1 then
         loose(out[1],stackPos(q,1),out[1].up)
         local o=getObjectFromGUID(out[1].guid)
-        startMove(o,"deck",color)
-        awaitPlacement(o,color)
+        if which=="top" then
+            startMove(o,"deck",color)
+            awaitPlacement(o,color)
+        end
     else table.insert(piles,q) render(q) end
     render(p)
 end
@@ -985,6 +1050,7 @@ function tryObjectRandomize(o,color)
 end
 
 function onObjectRandomize(o,color)
+    tops[o]=nil
     local p=stacked[o.getGUID()]
     if p and color and Player[color] and Player[color].host then shuffle(p) end
 end
@@ -995,7 +1061,9 @@ function onPlayerAction(player,action,targets)
         if g then return #targets==1 and controls(g,player.color) and (action==Player.Action.PickUp or action==Player.Action.Select) end
     end
     if action==Player.Action.PickUp then
-        for _,o in ipairs(targets) do fromHand(o,player.color,#targets) end
+        for _,o in ipairs(targets) do
+            if o.type=="Deck" then observeDeck(o) else fromHand(o,player.color,#targets) end
+        end
     end
     for _,o in ipairs(targets) do
         local guid=o.getGUID()
@@ -1732,7 +1800,7 @@ function onChat(message,sender)
     return false
 end
 
-function onPlayerChangeColor() pending=nil questions={} end
+function onPlayerChangeColor() origins={} pending=nil questions={} end
 
 function tryObjectEnterContainer(container,object)
     if joining and ((container==joining[1] and object==joining[2]) or
@@ -1841,13 +1909,32 @@ function onObjectDrop(color,o)
             return printToColor("La carta no se estabilizó.",color)
         end
         drops[guid]=nil
-        if not publicTable(o) or o.getLock() then origins[o]=nil return reconcile(o) end
+        if not publicTable(o) or o.getLock() then
+            if not o.getLock() then finishTransfer(o,color) end
+            origins[o]=nil
+            return reconcile(o)
+        end
+        if origins[o] and origins[o].enteredHand then origins[o]=nil end
         if not Player[color].host then return completedOffering(o,color) end
         if anchor(o) or not o.is_face_down then
             reconcile(o)
             return completedOffering(o,color)
         end
         form(color,o)
+        local group=owner[guid]
+        if group then
+            local move=origins[o]
+            origins[o]=nil
+            if move and move.source=="deck" and move.color==color and o.is_face_down and move.prior then
+                for _,m in ipairs(group.items) do
+                    if move.prior[m.guid] then
+                        announce(move,"amarre",o)
+                        break
+                    end
+                end
+            end
+            return
+        end
         if not owner[guid] and o.is_face_down and publicTable(o) then
             o.setRotation({x=0,y=o.getRotation().y,z=0})
             remember(o)
@@ -1972,7 +2059,7 @@ function onLoad(saved)
     serial=0
     ink,shown,pen,ticks={},{},nil,0
     piles,stacked,loading={},{},false
-    drops,origins,characters={},{},{}
+    drops,origins,characters,tops={},{},{},{}
     revealed,dealing={},nil
     for _,o in ipairs(getObjects()) do
         if o.type=="Block" and o.getGMNotes()==fxTag then o.destruct() end

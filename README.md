@@ -582,12 +582,18 @@ Material while any card is crossed. Alignment returns to Pasivo. No MCP endpoint
 
 ### Pases y Suertes
 
-A Pase moves one card. A Suerte moves several. Two Pases currently
-post to chat once the card settles as an Ofrenda. A visible card played
-from the actor's own hand is **Hacer una Ofrenda**. A card placed directly
-from a deck is **Jalar la Palanca**. The script checks actual hand membership
-at pickup or a deck extraction event. Unverified origins, repositioning an
-existing Ofrenda, dealing to a hand, forming an Amarre and loading are silent.
+A Pase typically moves one card. A Suerte combines several Pases. Wait
+for the final settled destination before publishing a single receipt.
+
+- **Hacer una Ofrenda** is a play from the actor's own hand to a new public face-up Ofrenda.
+- **Tentar el Velo** takes the top card directly from the Mazo to a new public face-up Ofrenda.
+- **Jalar la Palanca** is a Suerte. With prior Ofrendas on the table, place the top card directly from the Mazo face down as the Misterio of a valid Amarre of 2–5 Materiales. A hand-origin Misterio can form an Amarre without triggering this Suerte. The receipt omits the hidden face and never repeats earlier Pases.
+- **Forjar un Pacto** is a Pase from the actor's own hand directly to another player's hand. The message identifies the two characters only. Custody does not change original ownership or ink.
+
+Native draws require a previously observed top GUID matching the departing
+card. Unknown origins, bottom draws, stale seat bindings, repositioning and
+reload stay silent. Validate native pickup, zone and drop callback order
+in a separate TTS save. Review any conflicting older Tomo text separately.
 
 Use **Nombre del personaje** to set your public character name. Clear it
 to use your public Steam name. If neither is available, the seat color is

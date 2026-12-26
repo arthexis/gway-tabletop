@@ -520,7 +520,7 @@ drawCase(0,4,3,false,2)
 print("Draw Hand passed")
 
 -- Only a completed Pase from hand/deck to a public Ofrenda gets a name.
-assert(#chat==1 and chat[1]=="White: Jalar la Palanca")
+assert(#chat==0)
 chat={}
 scene,hand={},{}
 Player.White.seated=true
@@ -575,11 +575,18 @@ drain()
 assert(#chat==2)
 hand={}
 local direct=card("AS",60)
-onObjectLeaveContainer({type="Deck"},direct)
+local function topDraw(o,bottom)
+    local deck={type="Deck",is_face_down=true,getZones=function() return {} end,
+        getGUID=function() return "abcdef" end,
+        getObjects=function() return {{guid=bottom and "999999" or o.getGUID(),gm_notes=o.getGMNotes()},{guid="123456"}} end}
+    onPlayerAction(Player.White,Player.Action.PickUp,{deck})
+    onObjectLeaveContainer(deck,o)
+end
+topDraw(direct)
 onObjectPickUp("White",direct)
 onObjectDrop("White",direct)
 drain()
-assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Jalar la Palanca → As de Daga")
+assert(#chat==3 and chat[3]=="Aristóteles Palimpsesto III: Tentar el Velo → As de Daga")
 local cancelled=card("3D",80)
 fromHandToTable(cancelled,"Blue")
 onObjectEnterContainer({type="Deck"},cancelled)
@@ -596,32 +603,32 @@ onLoad({version=1,groups={},piles={pileData}})
 act(drawn,"Extraer superior")
 assert(#chat==3)
 drain()
-assert(#chat==4 and chat[4]=="Rafael: Jalar la Palanca")
+assert(#chat==3)
 pileData.cards[1].up=true
 onLoad({version=1,groups={},piles={pileData}})
 act(drawn,"Extraer superior")
 drain()
-assert(#chat==5 and chat[5]=="Rafael: Jalar la Palanca → Jota de Hilos")
+assert(#chat==4 and chat[4]=="Rafael: Tentar el Velo → Jota de Hilos")
 local groupA,groupB=card("2H",180),card("3H",200)
 hand={groupA,groupB}
 onPlayerAction(Player.Blue,Player.Action.PickUp,hand)
 hand={}
 for _,o in ipairs({groupA,groupB}) do onObjectPickUp("Blue",o) onObjectDrop("Blue",o) end
 drain()
-assert(#chat==5)
+assert(#chat==4)
 local turned=card("10H",250,true)
 fromHandToTable(turned,"White")
 drain()
-assert(not turned.is_face_down and #chat==6 and chat[6]=="Rafael: Hacer una Ofrenda → Diez de Copas")
+assert(not turned.is_face_down and #chat==5 and chat[6]=="Rafael: Hacer una Ofrenda → Diez de Copas")
 local viaHand=card("7C",290)
 onObjectLeaveContainer({type="Deck"},viaHand)
 onObjectEnterZone({type="Hand"},viaHand)
 hand={viaHand}
 drain()
-assert(#chat==6)
+assert(#chat==5)
 fromHandToTable(viaHand,"Blue")
 drain()
-assert(#chat==7 and chat[7]=="Azul: Hacer una Ofrenda → Siete de Hilos")
+assert(#chat==6 and chat[7]=="Azul: Hacer una Ofrenda → Siete de Hilos")
 local foreign=card("4C",310)
 hand={foreign}
 onPlayerAction(Player.White,Player.Action.PickUp,{foreign})
@@ -629,11 +636,82 @@ onObjectPickUp("White",foreign)
 hand={}
 onObjectDrop("White",foreign)
 drain()
-assert(#chat==7)
+assert(#chat==6)
 local secret=card("9D",330,true)
 fromHandToTable(secret,"Blue")
 drain()
-assert(#chat==7)
+assert(#chat==6)
+do
+    local before=#chat
+    -- The receipt belongs to the committed group, never to the hidden face.
+    for i=1,4 do
+        scene={}
+        onLoad("")
+        for j=1,i do card("2H",2*j) end
+        local root=card("KD",0,true)
+        topDraw(root)
+        onObjectPickUp("White",root)
+        onObjectDrop("White",root)
+        onObjectDrop("White",root)
+        assert(#chat==before)
+        drain()
+        before=before+1
+        assert(root.locked and root.is_face_down and #chat==before and chat[before]=="Rafael: Jalar la Palanca")
+        onLoad(onSave())
+        drain()
+        assert(#chat==before)
+    end
+    scene={}
+    onLoad("")
+    local looseCard=card("9C",10,true)
+    topDraw(looseCard)
+    onObjectPickUp("White",looseCard)
+    onObjectDrop("White",looseCard)
+    assert(#chat==before)
+    drain()
+    before=before+1
+    assert(not looseCard.is_face_down and #chat==before and chat[before]=="Rafael: Tentar el Velo → Nueve de Hilos")
+    local bottom=card("5H",40)
+    topDraw(bottom,true)
+    onObjectPickUp("White",bottom)
+    onObjectDrop("White",bottom)
+    drain()
+    assert(#chat==before)
+
+    local alice,bob="76561198000000001","76561198000000002"
+    local oldPlayers=Player.getPlayers
+    function Player.getPlayers() return {Player.White,Player.Blue} end
+    Player.White.steam_id,Player.Blue.steam_id=alice,bob
+    local function give(to,swap)
+        whiteHand,hand={},{}
+        local o=card("KD",55,true)
+        whiteHand={o}
+        onPlayerAction(Player.White,Player.Action.PickUp,{o})
+        whiteHand={}
+        onObjectPickUp("White",o)
+        if to=="Blue" then hand={o} else whiteHand={o} end
+        onObjectEnterZone({type="Hand"},o)
+        onObjectDrop("White",o)
+        onObjectDrop("White",o)
+        if swap then
+            Player.White.steam_id,Player.Blue.steam_id=bob,alice
+            onPlayerChangeColor()
+        end
+        drain()
+        assert(o.is_face_down and not o.locked)
+    end
+    give("Blue")
+    before=before+1
+    assert(#chat==before and chat[before]=="Rafael: Forjar un Pacto → Azul")
+    give("White")
+    give("Blue",true)
+    Player.White.steam_id,Player.Blue.steam_id=alice,alice
+    give("Blue")
+    assert(#chat==before)
+    Player.White.steam_id,Player.Blue.steam_id="white-seat","blue-seat"
+    Player.getPlayers=oldPlayers
+    whiteHand,hand={},{}
+end
 print("Tomo public action log passed")
 
 for _,case in ipairs({
