@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: arthexis/gway-remote
-          ref: a2d3050fa160d7e0cff6d47152349afbf1edc936
+          ref: 0b438a8b40cb4b514e4f6626fb3a76784e0cf647
           path: native-contract
           sparse-checkout: gway_remote
           persist-credentials: false

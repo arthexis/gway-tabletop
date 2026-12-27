@@ -1,0 +1,157 @@
+"""Two loopback editor sockets and real provider subprocesses. No live TTS."""
+import json
+from pathlib import Path
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+import bridge
+import lifecycle as lc
+import tabletop as editor
+
+SCRIPT = "function onLoad() end -- PRIVATE"
+STATES = [dict(name="Global",guid="-1",script=SCRIPT,ui="")]
+
+
+class Fixture(socketserver.BaseRequestHandler):
+    def handle(self):
+        packet = json.loads(self.request.makefile("rb").read())
+        self.server.packets.append(packet)
+        if packet["messageID"]==1 and self.server.error:
+            notify(dict(messageID=3,error="PRIVATE"))
+        else:
+            notify(dict(messageID=1,scriptStates=STATES))
+
+
+def notify(data):
+    with socket.create_connection((bridge.HOST,bridge.REPLY_PORT),timeout=2) as client:
+        client.sendall(json.dumps(data).encode())
+
+
+class Lifecycle(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.slot = self.base/"TS_Save_91.json"
+        self.root = self.base/"private"
+        self.server = socketserver.TCPServer((bridge.HOST,0), Fixture)
+        self.server.packets = []
+        self.server.error = False
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True)
+        thread.start()
+        self.addCleanup(self.server.shutdown)
+        with socket.socket() as sock:
+            sock.bind((bridge.HOST,0))
+            reply = sock.getsockname()[1]
+        self.enterContext(patch.multiple(bridge,GAME_PORT=self.server.server_address[1],REPLY_PORT=reply))
+        self.enterContext(patch.object(lc,"root",return_value=self.root))
+        self.enterContext(patch.object(lc,"check_session"))
+        self.enterContext(patch("install_provider.private_acl",create=True))
+        self.enterContext(patch.object(editor,"TARGETS",{"fixture":("","",editor.digest(SCRIPT.encode()))}))
+        self.ticket = None
+        self.copy = None
+
+    def rpc(self, name, **args):
+        program = ("import bridge,lifecycle,runpy,pathlib;"
+                   f"bridge.GAME_PORT={bridge.GAME_PORT};bridge.REPLY_PORT={bridge.REPLY_PORT};"
+                   f"lifecycle.root=lambda:pathlib.Path({str(self.root)!r});"
+                   "runpy.run_path('tabletop_mcp.py',run_name='__main__')")
+        if self.ticket:
+            args.setdefault("ticket",self.ticket)
+        req = dict(jsonrpc="2.0",id=1,method="tools/call",params=dict(name=name,arguments=args))
+        result = subprocess.run([sys.executable,"-c",program],input=json.dumps(req)+"\n",
+                                capture_output=True,text=True,timeout=10,check=True)
+        self.assertNotIn("PRIVATE",result.stdout+result.stderr)
+        self.assertNotIn(str(self.base),result.stdout)
+        return json.loads(json.loads(result.stdout)["result"]["content"][0]["text"])
+
+    def announce(self, message, *args, **kw):
+        if message=="Ticket":
+            self.ticket = args[0]
+            first = self.rpc("save_prepare",request_id="a"*32)
+            self.assertTrue(first["result"]["requested"])
+            self.assertEqual(first,self.rpc("save_prepare",request_id="a"*32))
+            self.assertEqual(self.rpc("save_prepare",request_id="b"*32)["error"],"request_conflict")
+        elif message.startswith("Save a NEW"):
+            self.slot.write_text(json.dumps(dict(SaveName=args[0],LuaScript=SCRIPT,ObjectStates=[])))
+            notify({"messageID":6})
+        elif message=="Copy verified.":
+            receipt = self.rpc("save_verify")["result"]
+            self.assertEqual(receipt["state"],"verified")
+            self.copy = receipt["copy_id"]
+            self.assertEqual(self.rpc("reload_preview",copy_id="0"*32)["error"],"forbidden")
+            if not self.reload:
+                self.assertEqual(self.rpc("reload_preview",copy_id=self.copy)["error"],"forbidden")
+                return
+            self.assertTrue(self.rpc("reload_preview",copy_id=self.copy)["result"]["eligible"])
+            params = dict(copy_id=self.copy,request_id="b"*32)
+            first = self.rpc("reload_request",**params)
+            self.assertTrue(first["result"]["requested"])
+            self.assertEqual(first,self.rpc("reload_request",**params))
+
+    def confirm(self, prompt):
+        return "RELOAD "+json.loads(self.slot.read_bytes())["SaveName"]
+
+    def run_host(self,reload=True,confirm=None):
+        self.reload = reload
+        lc.host(self.slot,reload,self.announce,confirm or self.confirm)
+
+    def writes(self):
+        return [p for p in self.server.packets if p["messageID"]!=0]
+
+    def test_probe_and_allowlist(self):
+        self.assertEqual(self.rpc("editor_probe")["result"],dict(editor="responded",lua="unknown"))
+        for bad in (dict(path="x"),dict(scriptStates=[]),dict(messageID=3),dict(port=123)):
+            self.assertEqual(self.rpc("editor_probe",**bad)["error"],"invalid_arguments")
+        self.assertEqual(self.server.packets,[{"messageID":0}])
+        self.assertEqual(self.rpc("save_verify",ticket="../file")["error"],"invalid_arguments")
+
+    def test_copy_only(self):
+        self.run_host(False)
+        self.assertEqual(self.writes(),[])
+        with self.assertRaises(editor.Stop):
+            self.run_host(False)
+
+    def test_confirmed_reload(self):
+        self.run_host()
+        self.assertEqual(self.writes(),[{"messageID":1,"scriptStates":[]}])
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"reload_observed")
+        self.assertEqual((self.root/self.ticket/"backup.json").read_bytes(),self.slot.read_bytes())
+
+    def test_uncertain_no_replay(self):
+        self.server.error = True
+        with self.assertRaisesRegex(editor.Stop,"Outcome unknown"):
+            self.run_host()
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"outcome_unknown")
+        self.rpc("reload_request",copy_id=self.copy,request_id="b"*32)
+        self.assertEqual(len(self.writes()),1)
+
+    def test_changed_copy(self):
+        def change(prompt):
+            self.slot.write_bytes(self.slot.read_bytes()+b" ")
+            return self.confirm(prompt)
+        with self.assertRaises(editor.Stop):
+            self.run_host(confirm=change)
+        self.assertEqual(self.writes(),[])
+
+    def test_cancel(self):
+        self.run_host(confirm=lambda prompt:"NO")
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"cancelled")
+        self.assertEqual(self.writes(),[])
+
+    def test_unrelated_event(self):
+        def wrong(message,*args,**kw):
+            if message.startswith("Save a NEW"):
+                args=("Other",)
+            self.announce(message,*args,**kw)
+        with self.assertRaises(editor.Stop):
+            lc.host(self.slot,True,wrong,self.confirm)
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"mismatch")
+        self.assertEqual(self.writes(),[])

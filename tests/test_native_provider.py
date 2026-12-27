@@ -48,7 +48,7 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(manifest["sha256"],hashlib.sha256(app.read_bytes()).hexdigest())
             argv = [sys.executable, "-I", "-S", str(app)]
             with zipfile.ZipFile(app) as archive:
-                self.assertEqual(set(archive.namelist()), {"__main__.py","bridge.py","tabletop_mcp.py"})
+                self.assertEqual(set(archive.namelist()), {"__main__.py","bridge.py","tabletop_mcp.py","tabletop.py","lifecycle.py"})
             candidate = app.with_name("tabletop.json")
             self.assertEqual(json.loads(candidate.read_bytes()), manifest)
             stamp = app.stat().st_mtime_ns
@@ -84,7 +84,7 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 return json.loads(result["content"][0]["text"])
 
             catalog = (await call("tools/list"))["tools"]
-            self.assertEqual(len(catalog), 25)
+            self.assertEqual(len(catalog), 30)
             sys.path.insert(0, str(installer.SOURCE/"native-contract"))
             self.addCleanup(sys.path.pop, 0)
             from gway_remote import native_node as node
@@ -96,7 +96,7 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 return node.dispatch(root, "test-node", {**request, **changes})["result"]
             listing = remote()["providers"][0]["tools"]
             self.assertEqual(len(listing), len(catalog))
-            for tool in ("chat_announce","notebook_write"):
+            for tool in ("chat_announce","notebook_write","save_prepare","reload_request"):
                 with self.assertRaises(node.NodeProviderError):
                     remote(operation="provider_read",provider="tabletop",tool=tool,arguments={})
             probe = next(t for t in catalog if t["name"]=="status")
