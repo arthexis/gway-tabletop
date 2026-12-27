@@ -1,3 +1,17 @@
+# Masters of the Art Preview · 108 obras provisionales
+
+Desde la raíz de esta rama con Python 3.11+ y Pillow 10.1–13, usa el archivo de 108 obras y su manifiesto verificado. La carpeta de salida debe ser nueva.
+
+```powershell
+py -3 masters_preview.py .\Galeria .\Masters-of-the-Art-108.zip .\manifest.csv
+```
+
+Copia solo `Galeria\Masters.json` a una ranura TS_Save_N.json libre en Saves. Mantén intacta la carpeta Galeria. Las rutas son locales y absolutas. Solo para una sesión individual. No cargues de forma aditiva ni publiques el guardado. El ZIP, las imágenes y la selección quedan fuera de Git. La carta 058 conserva la obra de Ingres del Met 459106.
+
+En Games → Saved Games abre **Masters of the Art Preview** desde una sesión nueva. Usa White o Blue con cuenta Steam identificada. Comprueba el dorso geométrico y el contador 108. Sin barajar, saca cuatro cartas y voltéalas en la mesa. Se preparan 001, 028, 058 y 082 al inicio de la lista para comparar las estaciones. Las caras llevan solo pintura recortada a sangre. Una vez estabilizadas, pasa el puntero sobre cada carta para ver la composición entera. Si ya tenías el cursor encima, retíralo y vuelve a entrar o usa Scripting Button 1. Al retirar el puntero debe desaparecer el panel. Prueba también levantar, voltear, guardar en mano y devolver al mazo.
+
+Arriba se muestran autor y obra, a la izquierda Poder, a la derecha estación, signo e ID, abajo disciplina y Efecto. Los títulos muy largos se abrevian. Los valores son sintéticos de P6. No hay habilidades definitivas. El color y los símbolos tienen función visual. El XML incluye referencias a toda la galería y no garantiza confidencialidad frente al host. La prueba visual dentro de TTS es independiente de la validación de archivos y CI.
+
 # Laboratorio TTS · Masters
 
 Desde la raíz del checkout de esta PR, con Python 3.11+ y Pillow 10.1–13, genera una carpeta nueva. El comando rechaza carpetas existentes.
