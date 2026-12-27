@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 25)
+        self.assertEqual(len(catalog["tools"]), 27)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)
@@ -195,6 +195,42 @@ class Provider(unittest.IsolatedAsyncioTestCase):
             protocol=mcp.bridge.PROTOCOL, action="notebook_write", **args))])
         receipt = json.loads(json.loads(data)["result"]["content"][0]["text"])
         self.assertEqual(receipt, dict(request_id=RID, revision=REV, result={"accepted":True}))
+
+    async def test_public_piece(self):
+        import functools
+        import socket
+        view = dict(handle="d"*32, yaw=359, public_zone=True, highlight_allowed=True)
+        args = dict(handle=view["handle"], revision=REV, request_id=RID)
+        seen = []
+        async def fake(reader, writer):
+            frame = json.loads(await reader.read())["customMessage"]
+            writer.close()
+            seen.append(frame)
+            _, out = await asyncio.open_connection("127.0.0.1", reply_port)
+            result = view if frame["action"] == "object_inspect" else {"accepted":True}
+            response = dict(frame, revision=REV, result=dict(result, guid="SECRET", hand=["SECRET"]))
+            out.write(json.dumps(dict(messageID=4,customMessage=response)).encode())
+            await out.drain()
+            out.close()
+            await out.wait_closed()
+        async def call(name, data):
+            response = await mcp.dispatch(rpc("tools/call",name=name,arguments=data))
+            return json.loads(response["result"]["content"][0]["text"])
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            reply_port = sock.getsockname()[1]
+        async with await asyncio.start_server(fake,"127.0.0.1",0) as server:
+            request = functools.partial(mcp.bridge.request,game_port=server.sockets[0].getsockname()[1],
+                                        reply_port=reply_port)
+            with patch("bridge.request",request):
+                for bad in ({"guid":"123abc"},{"handle":"123abc"},{"lua":"x"},{"duration":10}):
+                    self.assertEqual((await call("object_highlight",args | bad))["error"],"invalid_arguments")
+                self.assertEqual((await call("object_inspect",{}))["result"],view)
+                self.assertEqual((await call("object_highlight",args))["result"],{"accepted":True})
+                view["yaw"] = True
+                self.assertEqual((await call("object_inspect",{}))["error"],"provider_unavailable")
+        self.assertEqual([x["action"] for x in seen],["object_inspect","object_highlight","object_inspect"])
+        self.assertEqual(seen[1],dict(args,protocol=mcp.bridge.PROTOCOL,action="object_highlight"))
 
     async def test_real_loopback(self):
         async def fake(reader, writer):

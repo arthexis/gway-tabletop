@@ -1,6 +1,6 @@
 # Tabletop capability audit
 
-The source provider advertises **25** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
+The source provider advertises **27** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
 
 ## Independent utility table
 
@@ -38,3 +38,14 @@ The utility revision tracks write attempts, not object changes. Retry uncertain 
 The [editor protocol](https://api.tabletopsimulator.com/externaleditorapi/) offers script retrieval (0) independently of a custom Lua handler. Save & Play (1) replaces scripts and reloads the last save, losing unsaved changes. Game Saved (6) is a notification from TTS. Neither supplies a save-to-new-slot request. Arbitrary execution (3) is excluded. Rewind checkpoints, object reload and onSave serialization are not a new disk save. No documented general engine start/stop was found. Without an editor even editor-side recovery is unavailable.
 
 Native references include [Notes](https://api.tabletopsimulator.com/notes/), [Notebook audiences](https://kb.tabletopsimulator.com/player-guides/notebook/), [base functions](https://api.tabletopsimulator.com/base/) and [events](https://api.tabletopsimulator.com/events/). Validate real tab indices, tag and hand visibility, duplicate receipts, seat revocation and chat rendering in a disposable table only when explicitly authorized.
+
+## One public figurine · #31
+
+Use a dedicated blank solo utility fixture with no hiding scripts, active hiders or custom game rules. TTS has no complete getter for scripted invisibility. The host must verify the piece is public. Do not use this with a private table. Neither call accepts a GUID, world coordinates, chat text or a recipient. Both require execute admission.
+
+1. Put one unscripted native Figurine on the open table. Disable hands for it. Add GWayPublic, leave it unlocked, face up and stationary. Optionally place it inside one public GWayPublic Scripting zone.
+2. Enable the utility with !table on. As host select exactly this piece and type !piece inspect for observation only, or !piece highlight for observation and one public two-second gold outline. Keep it selected. !piece off revokes the grant. Each grant lasts at most 30 seconds. The handle is an opaque selector, not authentication.
+3. Call object_inspect with no arguments. It returns only a handle, rounded yaw in degrees, public_zone and highlight_allowed plus the normal receipt and revision. No identity, position, list of selected objects, zone name or contents. To consume a highlight use object_highlight with that handle, revision and a fresh request_id. An accepted receipt records the native call, not guaranteed client rendering. Retry only with the same ID and arguments within the session. After uncertainty inspect locally before another grant.
+4. Test deselection, moving the piece, a hand, a differently tagged zone, two overlapping zones, disconnected host, a stale handle and expiry. Expect refusal and no second highlight. Never operate game saves for this test. The new Utility source requires separate pin review before any reload workflow.
+
+The adapter checks [selection](https://api.tabletopsimulator.com/player/instance/#getselectedobjects), all hand memberships and [zone.getObjects(true)](https://api.tabletopsimulator.com/object/#getobjects) because getZones alone can omit tag-incompatible zones. It rejects scripted objects and hidden-zone fixtures. [highlightOn](https://api.tabletopsimulator.com/object/#highlighton) has a fixed duration. No movement, rotation, game effects or private chat are implemented.

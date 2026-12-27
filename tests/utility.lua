@@ -59,3 +59,87 @@ assert(call("chat_announce","4","Hola",rev).error=="stale_revision")
 onLoad()
 assert(not call("table_status","c").result.enabled)
 print("Utility adapter passed")
+
+Time={time=10}
+local hits=0
+local yaw=45
+local function blank() return "" end
+local function yes() return true end
+local function no() return false end
+local piece={type="Figurine",getLuaScript=blank,hasTag=yes,resting=true,use_hands=false,
+    is_face_down=false,interactable=true,getLock=no,getPosition=function() return {x=1,y=1,z=1} end,
+    getRotation=function() return {x=0,y=yaw,z=0} end,getZones=function() return {} end,
+    highlightOn=function(_,seconds) assert(seconds==2) hits=hits+1 end}
+local selected={piece}
+local host={host=true,getSelectedObjects=function() return selected end}
+local zone={type="Scripting",getLuaScript=blank,hasTag=yes,
+    getObjects=function(ignore) assert(ignore==true) return {piece} end}
+local objects={piece,zone}
+function getObjects() return objects end
+function printToColor() end
+local function inspect() return call("object_inspect","1") end
+local function arm()
+    onChat("!piece highlight",host)
+    return inspect()
+end
+local function pulse(r,n)
+    response=nil
+    onExternalMessage({protocol="gway-tabletop/1",action="object_highlight",request_id=string.rep(n,32),
+        handle=r.result.handle,revision=r.revision})
+    return assert(response)
+end
+onChat("!table on",host)
+onChat("!piece highlight",{host=false})
+assert(inspect().error=="forbidden")
+onChat("!piece inspect",host)
+local r=inspect()
+assert(r.result.yaw==45 and r.result.public_zone and not r.result.highlight_allowed)
+assert(pulse(r,"2").error=="forbidden")
+r=arm()
+assert(pulse(r,"2").result.accepted and pulse(r,"2").result.accepted and hits==1)
+assert(pulse(r,"3").error=="stale_revision")
+r=arm()
+arm()
+assert(pulse(r,"3").error=="forbidden")
+r=arm()
+zone.hasTag=no
+assert(pulse(r,"3").error=="forbidden")
+zone.hasTag=yes
+zone.type="Hand"
+assert(arm().error=="forbidden")
+zone.type="Hidden"
+assert(arm().error=="forbidden")
+zone.type="Scripting"
+objects={piece,zone,zone}
+assert(arm().error=="forbidden")
+objects={piece}
+assert(not arm().result.public_zone)
+piece.type="Card"
+assert(arm().error=="forbidden")
+piece.type="Figurine"
+piece.getLock=yes
+assert(arm().error=="forbidden")
+piece.getLock=no
+piece.getLuaScript=function() return "secret" end
+assert(arm().error=="forbidden")
+piece.getLuaScript=blank
+selected={piece,inHand}
+assert(arm().error=="forbidden")
+selected={piece}
+r=arm()
+yaw=90
+assert(pulse(r,"3").error=="forbidden")
+r=arm()
+Time.time=40
+assert(pulse(r,"3").error=="forbidden")
+r=arm()
+onObjectPickUp("White",piece)
+assert(pulse(r,"3").error=="forbidden")
+r=arm()
+onChat("!piece off",host)
+assert(pulse(r,"3").error=="forbidden")
+r=arm()
+onPlayerDisconnect()
+assert(pulse(r,"3").error=="disabled")
+assert(hits==1)
+print("Host-scoped piece observations and highlight passed")
