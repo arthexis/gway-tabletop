@@ -30,6 +30,27 @@ assert(call("notebook_read","1").error=="disabled")
 onChat("!table on",{host=true})
 local counts=call("table_inventory","2").result
 assert(counts.cards==0 and counts.zones==1 and counts.decks==1 and counts.pieces==0)
+assert(not counts.native_turn)
+Turns={enable=true,turn_color="Blue",order={"SECRET"}}
+local function turn() return call("table_inventory","2").result.native_turn end
+onChat("!table turns on",{host=false})
+assert(not turn())
+onChat("!table turns on",{host=true})
+assert(turn().state=="active" and turn().color=="Blue" and not turn().order)
+Turns.turn_color="Red"
+assert(turn().color=="Red")
+Turns.turn_color="Black"
+assert(turn().state=="unknown" and not turn().color)
+Turns.enable=false
+assert(turn().state=="disabled" and not turn().color)
+Turns=nil
+assert(turn().state=="unknown")
+onChat("!table turns off",{host=true})
+assert(not turn())
+onChat("!table turns on",{host=true})
+onPlayerChangeColor()
+onChat("!table on",{host=true})
+assert(not turn())
 tabs[1]={title="GWay Rules",color="Blue",body="SECRET",index=0}
 local before=call("notebook_read","3")
 assert(not before.result.exists and before.result.body=="")

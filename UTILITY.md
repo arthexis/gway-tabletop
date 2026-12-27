@@ -1,6 +1,6 @@
 # Tabletop capability audit
 
-The source provider advertises **27** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
+The source provider advertises **32** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
 
 ## Independent utility table
 
@@ -29,11 +29,11 @@ The utility revision tracks write attempts, not object changes. Retry uncertain 
 | Surface | Implemented contract | Gaps |
 |---|---|---|
 | Transport | status uses editor 2 → Lua → 4, with request correlation. Local CLI, MCP stdio and offline federation contract tests. | No deployment implied. No general process control. |
-| Utility | Five operations above. Lua doubles, provider validation and pinned federation tests. | No live UI acceptance. Identity-bound recipients, page permissions and persistence [#30](https://github.com/arthexis/gway-tabletop/issues/30). |
+| Utility | Five operations above and two host-granted figurine operations below. Lua doubles, provider validation and pinned federation tests. | No live UI acceptance. Identity-bound recipients, page permissions and persistence [#30](https://github.com/arthexis/gway-tabletop/issues/30). |
 | Poker Global | snapshot, deck_list, deck_inspect, events, diagnostics, hand_inspect, deck_order, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_state, poker_exchange. Private access depends on local view and phase. | No generic ownership, focus or selection. A local face check does not verify remote play. |
 | Custom Global | game_state, game_hand and game_play. Logical zones, rounds and assigned Blue actions only. | Masters fixture semantics only. The separate #26 gallery does not implement game actions or MCP focus. |
 | Tomo | Local gestures, Notebook, turns of cards, groups, pawns, marks and save callbacks in its own Global. | No external handler. No remote unlocked catalog, Pase or Suerte executor. See [#19](https://github.com/arthexis/gway-tabletop/issues/19) and [#31](https://github.com/arthexis/gway-tabletop/issues/31). |
-| Persistence and recovery | Local update-global checks a selected save. Prior human testing verified an updater reload. | No MCP save, load, engine restart or navigation. [#29](https://github.com/arthexis/gway-tabletop/issues/29) tracks fresh-copy verification and recovery. |
+| Persistence and recovery | Local update-global checks a selected save. Prior human testing verified an updater reload. | [Owner-assisted fresh copies and reload](LIFECYCLE.md) require local participation. No unattended disk save or engine restart. [#29](https://github.com/arthexis/gway-tabletop/issues/29) tracks fresh-copy verification and recovery. |
 
 The [editor protocol](https://api.tabletopsimulator.com/externaleditorapi/) offers script retrieval (0) independently of a custom Lua handler. Save & Play (1) replaces scripts and reloads the last save, losing unsaved changes. Game Saved (6) is a notification from TTS. Neither supplies a save-to-new-slot request. Arbitrary execution (3) is excluded. Rewind checkpoints, object reload and onSave serialization are not a new disk save. No documented general engine start/stop was found. Without an editor even editor-side recovery is unavailable.
 
@@ -49,3 +49,11 @@ Use a dedicated blank solo utility fixture with no hiding scripts, active hiders
 4. Test deselection, moving the piece, a hand, a differently tagged zone, two overlapping zones, disconnected host, a stale handle and expiry. Expect refusal and no second highlight. Never operate game saves for this test. The new Utility source requires separate pin review before any reload workflow.
 
 The adapter checks [selection](https://api.tabletopsimulator.com/player/instance/#getselectedobjects), all hand memberships and [zone.getObjects(true)](https://api.tabletopsimulator.com/object/#getobjects) because getZones alone can omit tag-incompatible zones. It rejects scripted objects and hidden-zone fixtures. [highlightOn](https://api.tabletopsimulator.com/object/#highlighton) has a fixed duration. No movement, rotation, game effects or private chat are implemented.
+
+## Native turn observation · #31
+
+With the standalone utility adapter already enabled, the host can type `!table turns on` to add a public native_turn field to table_inventory. Turn sharing is off by default. Use `!table turns off` to revoke it. Reset, reload, a seat change or disconnection also clears permission. The provider cannot opt in remotely.
+
+[Turns](https://api.tabletopsimulator.com/turns/) is sampled at read time. Disabled yields state disabled. A recognized playing color yields active and color. Missing or ambiguous information yields unknown. No order, player identity, hand contents or game-specific permissions are inferred. Changes do not advance the utility write revision. No turn changes are made.
+
+On an isolated table compare two native turn colors, disable Turns, revoke sharing and change seats. Physical verification is pending. This modified Global requires independent pin review before use with owner-assisted reload in #34.
