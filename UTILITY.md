@@ -38,3 +38,11 @@ The utility revision tracks write attempts, not object changes. Retry uncertain 
 The [editor protocol](https://api.tabletopsimulator.com/externaleditorapi/) offers script retrieval (0) independently of a custom Lua handler. Save & Play (1) replaces scripts and reloads the last save, losing unsaved changes. Game Saved (6) is a notification from TTS. Neither supplies a save-to-new-slot request. Arbitrary execution (3) is excluded. Rewind checkpoints, object reload and onSave serialization are not a new disk save. No documented general engine start/stop was found. Without an editor even editor-side recovery is unavailable.
 
 Native references include [Notes](https://api.tabletopsimulator.com/notes/), [Notebook audiences](https://kb.tabletopsimulator.com/player-guides/notebook/), [base functions](https://api.tabletopsimulator.com/base/) and [events](https://api.tabletopsimulator.com/events/). Validate real tab indices, tag and hand visibility, duplicate receipts, seat revocation and chat rendering in a disposable table only when explicitly authorized.
+
+## Native turn observation · #31
+
+With the standalone utility adapter already enabled, the host can type `!table turns on` to add a public native_turn field to table_inventory. Turn sharing is off by default. Use `!table turns off` to revoke it. Reset, reload, a seat change or disconnection also clears permission. The provider cannot opt in remotely.
+
+[Turns](https://api.tabletopsimulator.com/turns/) is sampled at read time. Disabled yields state disabled. A recognized playing color yields active and color. Missing or ambiguous information yields unknown. No order, player identity, hand contents or game-specific permissions are inferred. Changes do not advance the utility write revision. No turn changes are made.
+
+On an isolated table compare two native turn colors, disable Turns, revoke sharing and change seats. Physical verification is pending. This modified Global requires independent pin review before use with owner-assisted reload in #34.

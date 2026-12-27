@@ -133,6 +133,22 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(receipt["result"], dict(active=54, verified=True))
                 call.assert_awaited_with("exchange", timeout=6, slots=slots, **args)
 
+    async def test_native_turn(self):
+        counts = dict(cards=1, decks=0, pieces=0, zones=0)
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            async def inventory(turn):
+                call.return_value = dict(revision=REV, result=dict(counts, native_turn=turn))
+                response = await mcp.dispatch(rpc("tools/call", name="table_inventory", arguments={}))
+                return json.loads(response["result"]["content"][0]["text"])
+            for state in ("unknown", "disabled"):
+                data = await inventory(dict(state=state, color="Blue", order=["SECRET"]))
+                self.assertEqual(data["result"],dict(counts,native_turn=dict(state=state)))
+            active = dict(state="active",color="Blue")
+            data = await inventory(dict(active, order=["SECRET"], steam_id="SECRET"))
+            self.assertEqual(data["result"],dict(counts,native_turn=active))
+            for bad in ("Grey","Black","SECRET",None):
+                self.assertEqual((await inventory(dict(active,color=bad)))["error"],"provider_unavailable")
+
     async def test_utility(self):
         async def run(name, **args):
             msg = await mcp.dispatch(rpc("tools/call", name=name, arguments=args))
