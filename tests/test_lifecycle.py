@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -102,7 +103,12 @@ class Lifecycle(unittest.TestCase):
 
     def run_host(self,reload=True,confirm=None):
         self.reload = reload
-        lc.host(self.slot,reload,self.announce,confirm or self.confirm)
+        started = time.perf_counter()
+        try:
+            lc.host(self.slot,reload,self.announce,confirm or self.confirm)
+        finally:
+            print(f"TTS_SIM {self._testMethodName} elapsed_ms={(time.perf_counter()-started)*1000:.0f} "
+                  f"editor_requests={len(self.server.packets)} reload_sends={len(self.writes())}")
 
     def writes(self):
         return [p for p in self.server.packets if p["messageID"]!=0]
@@ -189,4 +195,36 @@ class Lifecycle(unittest.TestCase):
         lc.record(d/"owner",dict(created=0,reload=True))
         self.assertEqual(self.rpc("save_prepare",request_id="a"*32)["error"],"expired")
         self.assertFalse((d/"save_prepare").exists())
+        self.assertEqual(self.server.packets,[])
+
+    def test_copy_changed_during_editor_readback(self):
+        original = editor.exchange
+        def exchange(server):
+            result = original(server)
+            if self.ticket and (self.root/self.ticket/"backup.json").exists():
+                self.slot.write_bytes(self.slot.read_bytes()+b" ")
+            return result
+        with patch.object(editor,"exchange",exchange), self.assertRaises(editor.Stop):
+            self.run_host()
+        self.assertEqual(self.writes(),[])
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"mismatch")
+
+    def test_incomplete_reload_receipt(self):
+        self.run_host()
+        (self.root/self.ticket/"reload_observed").write_bytes(b"")
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"outcome_unknown")
+        self.rpc("reload_request",copy_id=self.copy,request_id="b"*32)
+        self.assertEqual(len(self.writes()),1)
+
+    def test_cli_refuses_existing_slot(self):
+        saves = self.base/"My Games"/"Tabletop Simulator"/"Saves"
+        saves.mkdir(parents=True)
+        original = saves/"TS_Save_91.json"
+        original.write_bytes(b"original")
+        with patch.object(lc,"folder",return_value=self.base), patch.object(sys.stdin,"isatty",return_value=True), \
+             patch.object(sys,"argv",["lifecycle.py","--slot","91","--allow-reload"]), \
+             patch.object(lc,"host") as host, self.assertRaises(SystemExit):
+            lc.main()
+        host.assert_not_called()
+        self.assertEqual(original.read_bytes(),b"original")
         self.assertEqual(self.server.packets,[])

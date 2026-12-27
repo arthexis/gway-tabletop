@@ -90,6 +90,12 @@ def phase(d):
     for label in ("outcome_unknown", "reload_observed", "cancelled", "mismatch",
                   "reload_sent", "reload_request", "verified", "save_prepare"):
         if (d/label).exists():
+            if label == "reload_observed":
+                try:
+                    if read(d/label) is not True:
+                        return "outcome_unknown"
+                except (ValueError, OSError):
+                    return "outcome_unknown"
             return label
     return "armed"
 
@@ -174,11 +180,19 @@ def wait_for(d, name, deadline):
     raise editor.Stop("Approval expired.")
 
 
+def check_slot(path):
+    info = path.lstat()
+    editor.require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                   and info.st_size <= 128*1024*1024
+                   and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                   and path.resolve(strict=True)==path, "Expected a new regular local copy.")
+
+
 def verify(path, title, baseline):
-    editor.require(path.resolve(strict=True)==path and path.stat().st_nlink==1,
-                   "Expected a new regular local copy.")
+    check_slot(path)
     first = editor.saved(path)
     time.sleep(.3)
+    check_slot(path)
     editor.require(first == editor.saved(path) and first[0]==title,
                    "Wrong title or unstable copy.")
     expected = first[2]
@@ -259,6 +273,8 @@ def host(path, allow_reload, announce=print, confirm=input):
                 record(d/"cancelled",True)
                 return
             check_session()
+            editor.require(time.monotonic()<deadline, "Approval expired.")
+            check_slot(path)
             raw = path.read_bytes()
             editor.require(editor.digest(raw)==latest[1], "Copy changed.")
             fd = os.open(d/"backup.json", os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600)
@@ -271,6 +287,11 @@ def host(path, allow_reload, announce=print, confirm=input):
                            and time.monotonic()<deadline, "Changed or expired.")
             check_session()
             editor.quiet(server)
+            # The editor round trip may have blocked while a writer replaced the slot.
+            check_slot(path)
+            editor.require(editor.saved(path)==latest, "Copy changed during editor readback.")
+            check_session()
+            editor.require(time.monotonic()<deadline, "Approval expired.")
             record(d/"reload_sent",True)
             # No script replacement. TTS reloads the current save, not a path.
             with socket.create_connection((bridge.HOST,bridge.GAME_PORT),timeout=2) as client:
@@ -280,6 +301,8 @@ def host(path, allow_reload, announce=print, confirm=input):
                            and editor.states(editor.exchange(server))==baseline, "Reload uncertain.")
             editor.quiet(server,.5)
             check_session()
+            check_slot(path)
+            editor.require(editor.saved(path)==latest, "Copy changed after reload.")
             record(d/"reload_observed",True)
             announce("Reload callback and editor readback matched. Verify the table locally.")
         except (Exception,KeyboardInterrupt):

@@ -37,3 +37,12 @@ py -3 lifecycle.py --slot 91
 Ticket records live in a private GWay Tabletop Approvals directory under local application data on Windows or the user's home on POSIX. A reload backup is backup.json inside the ticket directory. Treat it as sensitive. The local owner may archive or remove the directory after reconciliation. No server-side persistence, new job service, extra socket or credentials are required. The installed zipapp serves MCP. The approving console runs from the matching source checkout on the same user account.
 
 Hosted tests cover the real provider stdio process, simulated TTS sockets, synthetic JSON copies, failure before dispatch, callback loss, replay and Windows/Linux native package discovery. Physical validation and authenticated node acceptance remain separate.
+
+## Reproducible disposable-table acceptance
+
+Run `python -m unittest discover -s tests -p test_lifecycle.py -v` first. TTS_SIM timings include local stdio process startup and synthetic owner responses. They are not real game latency. The missing-callback fixture shortens the waiting interval to 200 ms.
+
+1. Use a fresh solo table with only the reviewed Utility.lua at 04a05be8b68489c2953cc7dddb69cda8cac73638. Clear placeholder XML only in this new fixture. Add a single unmodified native pawn. Never load an existing game additively. Leave the utility grant off.
+2. Capture the TTS version and initial editor_probe, status and table_status results. Verify connected and disabled independently. Use an unused local slot and the copy-only steps above. Inspect the new title, pawn and disabled state locally. Expect verified and refusal of reload_preview.
+3. In a second fresh slot repeat with --allow-reload. Cancel at the local prompt first. Expect cancelled and no game reload. Then use a third fresh slot for the positive test. Check the backup matches the new file and the pawn remains. Confirm only the active disposable copy reloaded, then repeat both probes and verify the utility grant is still off.
+4. Record receipt states and elapsed times only. If no callback arrives or the game does not visibly reload, stop and retain the backup. Never infer a restart from identical scripts. Treat an unchanged editor projection without physical confirmation as inconclusive.
