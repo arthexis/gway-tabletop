@@ -1027,6 +1027,14 @@ local native = {
         assert(#pair==2 and pair[1].type=="Card" and pair[2].type=="Card")
         for _,o in ipairs(pair) do assert(o.locked and not o.interactable) end
         pairCount=pairCount+1
+        if pair[1].deferGroup then
+            Wait.frames(function()
+                assert(tryObjectEnterContainer(pair[2],pair[1]))
+                assert(not tryObjectEnterContainer(pair[2],pair[1].foreign))
+                pair[2].putObject(pair[1],0)
+            end,1)
+            return {}
+        end
         return {pair[2].putObject(pair[1],0)}
     end
     scene,hand,whiteHand,chat={},{},{},{}
@@ -1118,11 +1126,14 @@ local native = {
     onLoad({version=1,groups={},piles={old},ink={["3D"]={{{x=1,z=0},{x=2,z=0}}}}})
     selected={}
     pairCount=0
+    list[1].deferGroup,list[1].foreign=true,list[4]
+    list[2].deferGroup,list[2].foreign=true,list[3]
     act(list[1],"Armar el Mazo","Blue")
     assert(pile() and not onSave().arms[bob])
     act(list[1],"Armar el Mazo","White")
     drain()
     r=onSave().arms[alice]
+    assert(not tryObjectEnterContainer(list[3],list[1]))
     assert(pairCount==2 and not r.failed and not pile() and #scene==2,msg)
     assert(onSave().ink["tomo/"..r.family.."/2"])
     upper,lower=getObjectFromGUID(r.down),getObjectFromGUID(onSave().well.up)
@@ -1307,6 +1318,7 @@ local native = {
         onLoad(onSave())
         a.failJoin=nil
         a.delayed,b.delayed,c.delayed=true,true,true
+        b.deferGroup,b.foreign=true,a
         menu["Limpiar la Mesa"]("White")
         drain()
         local base=getObjectFromGUID(onSave().well.up)

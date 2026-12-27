@@ -1387,7 +1387,7 @@ local function routeCards(p,id,list,pos,color,migrating)
                     stage="putObject"
                     base.putObject(o,0)
                 end
-                joining=nil
+                -- Keep only this exact pair authorized across deferred native callbacks.
                 -- Card + Card may invalidate both old references. Never
                 -- retry insertion or infer the new deck from its position.
                 stage=#before==1 and "identificación del par" or "identificación del mazo"
@@ -1417,6 +1417,7 @@ local function routeCards(p,id,list,pos,color,migrating)
                     end
                     if deck then break end
                 end
+                joining=nil
                 assert(deck)
                 lane[k]=deck.getGUID()
                 stage="bloqueo"
@@ -1443,8 +1444,8 @@ local function routeCards(p,id,list,pos,color,migrating)
     local function step()
         if well~=batch or (p and arms[id]~=p) then return end
         local ok=coroutine.resume(task)
-        joining=nil
         if ok and coroutine.status(task)~="dead" then return Wait.frames(step,3) end
+        joining=nil
         if not ok and rollback then
             task=coroutine.create(rollback)
             rollback=nil
