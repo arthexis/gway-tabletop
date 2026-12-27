@@ -251,7 +251,7 @@ def error(rid, code, message):
     return dict(jsonrpc="2.0", id=rid, error=dict(code=code, message=message))
 
 
-async def dispatch(req):
+async def dispatch(req, *, session_check=None):
     if (type(req) is not dict or req.get("jsonrpc") != "2.0"
             or type(req.get("method")) is not str):
         return error(None, -32600, "Invalid request")
@@ -272,7 +272,20 @@ async def dispatch(req):
         params = req.get("params")
         if type(params) is not dict:
             return error(rid, -32602, "Invalid params")
-        data = await invoke(params.get("name"), params.get("arguments", {}))
+        name = params.get("name")
+        if session_check is None:
+            data = await invoke(name, params.get("arguments", {}))
+        elif name == "status":
+            # A correlated ping says nothing about permission to operate a table.
+            data = await invoke(name, params.get("arguments", {}))
+            data["session"] = session_check()
+        elif session_check() != "unlocked":
+            data = {"error": "session_unavailable"}
+        else:
+            data = await invoke(name, params.get("arguments", {}))
+            if session_check() != "unlocked":
+                write = type(name) is str and name in TOOLS and TOOLS[name][0] in bridge.WRITES
+                data = {"error": "outcome_unknown" if write else "session_unavailable"}
         result = {"content": [{"type": "text", "text": json.dumps(data)}],
                   "isError": "error" in data}
     else:
@@ -280,13 +293,13 @@ async def dispatch(req):
     return dict(jsonrpc="2.0", id=rid, result=result)
 
 
-def main():
+def main(*, session_check=None):
     stream = sys.stdin.buffer
     while raw := stream.readline(MAX_FRAME + 1):
         if len(raw) > MAX_FRAME:
             return
         try:
-            reply = asyncio.run(dispatch(json.loads(raw)))
+            reply = asyncio.run(dispatch(json.loads(raw), session_check=session_check))
         except (ValueError, RecursionError):
             reply = error(None, -32700, "Parse error")
         if reply is not None:

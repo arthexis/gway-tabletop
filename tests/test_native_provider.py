@@ -63,16 +63,21 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 proc = await asyncio.create_subprocess_exec(
                     *argv, cwd=home, env=proc_env, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                frame = dict(jsonrpc="2.0", id=1, method=method, params=params)
+                frames = [
+                    dict(jsonrpc="2.0",id=0,method="initialize",params={}),
+                    dict(jsonrpc="2.0",method="notifications/initialized"),
+                    dict(jsonrpc="2.0",id=1,method=method,params=params)]
                 try:
                     raw, err = await asyncio.wait_for(
-                        proc.communicate((json.dumps(frame)+"\n").encode()), 15)
+                        proc.communicate("".join(json.dumps(frame)+"\n" for frame in frames).encode()), 15)
                 finally:
                     if proc.returncode is None:
                         proc.kill()
                         await proc.wait()
                 self.assertEqual((proc.returncode,err),(0,b""))
-                return json.loads(raw)["result"]
+                hello, reply = map(json.loads, raw.splitlines())
+                self.assertEqual(hello["result"]["protocolVersion"],"2025-03-26")
+                return reply["result"]
 
             async def status(**args):
                 result = await call("tools/call",name="status",arguments=args)
@@ -101,8 +106,11 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
 
             async with await asyncio.start_server(fake,"127.0.0.1",39999):
                 self.assertEqual((await status())["error"], "provider_unavailable")
-                self.assertEqual(await status(), {"connected":True})
-            self.assertEqual(await status(), {"connected":False})
+                ready = await status()
+                self.assertIs(ready["connected"],True)
+                if os.name == "nt":
+                    self.assertIn(ready["session"],("locked","unlocked","unknown","unavailable"))
+            self.assertIs((await status())["connected"], False)
             self.assertEqual(len(packets),2)
             for packet in packets:
                 self.assertEqual(packet["messageID"],2)
@@ -127,3 +135,27 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(candidate.exists() or app.exists())
             self.assertEqual(other.read_bytes(),b"keep")
             self.assertEqual(run("--install"), manifest)
+
+
+class SessionPolicy(unittest.IsolatedAsyncioTestCase):
+    async def test_gate(self):
+        from unittest.mock import patch
+        import tabletop_mcp as mcp
+
+        async def call(name, states):
+            req = dict(jsonrpc="2.0", id=1, method="tools/call", params={"name":name})
+            msg = await mcp.dispatch(req, session_check=iter(states).__next__)
+            return json.loads(msg["result"]["content"][0]["text"])
+
+        with patch("tabletop_mcp.invoke") as invoke:
+            for state in ("unavailable","locked","unknown"):
+                for name in ("snapshot","deck_deal","hand_inspect"):
+                    self.assertEqual(await call(name,[state]),{"error":"session_unavailable"})
+            invoke.assert_not_called()
+            invoke.return_value = {"connected":True}
+            self.assertEqual(await call("status",["locked"]),{"connected":True,"session":"locked"})
+            invoke.return_value = {"result":"SECRET"}
+            self.assertEqual(await call("hand_inspect",["unlocked","locked"]),
+                             {"error":"session_unavailable"})
+            self.assertEqual(await call("deck_deal",["unlocked","unknown"]),
+                             {"error":"outcome_unknown"})

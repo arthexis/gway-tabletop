@@ -32,7 +32,9 @@ def bundle(revision):
             source = git("cat-file", "blob", revision + ":" + name)
             compile(source, name, "exec")
             archive.writestr(zipfile.ZipInfo(name), source)
-        archive.writestr(zipfile.ZipInfo("__main__.py"), "from tabletop_mcp import main\nmain()\n")
+        entry = git("cat-file", "blob", revision + ":native_entry.py")
+        compile(entry, "__main__.py", "exec")
+        archive.writestr(zipfile.ZipInfo("__main__.py"), entry)
     return buf.getvalue()
 
 
