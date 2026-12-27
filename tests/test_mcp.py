@@ -160,6 +160,42 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await run(name, text="Hola", **args))["error"], "outcome_unknown")
                 call.side_effect = None
 
+    async def test_utility_stdio_loopback(self):
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        seen = []
+
+        async def fake(reader, writer):
+            packet = json.loads(await reader.read())
+            writer.close()
+            seen.append(packet)
+            q = packet["customMessage"]
+            _, out = await asyncio.open_connection("127.0.0.1", port)
+            response = {**q, "revision": REV, "result": {"accepted": True, "private": "SECRET"}}
+            out.write(json.dumps(dict(messageID=4, customMessage=response)).encode())
+            await out.drain()
+            out.close()
+            await out.wait_closed()
+
+        async with await asyncio.start_server(fake, "127.0.0.1", 0) as server:
+            game = server.sockets[0].getsockname()[1]
+            # Test process only. No provider argument exposes transport overrides.
+            start = ("import bridge, functools, runpy; "
+                     f"bridge.request=functools.partial(bridge.request,game_port={game},reply_port={port}); "
+                     "runpy.run_path('tabletop_mcp.py',run_name='__main__')")
+            args = dict(text="Prueba", revision=REV, request_id=RID)
+            frame = rpc("tools/call", name="notebook_write", arguments=args)
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", start, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            data, _ = await asyncio.wait_for(proc.communicate((json.dumps(frame)+"\\n").encode()), 12)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(seen, [dict(messageID=2, customMessage=dict(
+            protocol=mcp.bridge.PROTOCOL, action="notebook_write", **args))])
+        receipt = json.loads(json.loads(data)["result"]["content"][0]["text"])
+        self.assertEqual(receipt, dict(request_id=RID, revision=REV, result={"accepted":True}))
+
     async def test_real_loopback(self):
         async def fake(reader, writer):
             frame = json.loads(await reader.read())["customMessage"]
