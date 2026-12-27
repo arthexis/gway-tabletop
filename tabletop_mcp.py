@@ -19,7 +19,7 @@ TOOLS = {
     "reload_preview": ("reload_preview", "Check eligibility for a locally confirmed Save & Play of the fresh copy."),
     "reload_request": ("reload_request", "Request local confirmation to reload the active fresh copy. Unsaved changes are discarded. Check save_verify."),
     "table_status": ("table_status", "Observe whether the standalone utility adapter is enabled. No process control."),
-    "table_inventory": ("table_inventory", "Count opted-in public objects by category without identities or contents."),
+    "table_inventory": ("table_inventory", "Public object counts and optional host-shared native turn color."),
     "notebook_read": ("notebook_read", "Read only this session's managed public Grey GWay Rules tab."),
     "notebook_write": ("notebook_write", "Create or replace only this session's managed public Grey GWay Rules text."),
     "chat_announce": ("chat_announce", "Send plain text to everyone as GWay, never as a player. Public only."),
@@ -127,7 +127,16 @@ def sanitize(name, data):
     if name == "table_inventory":
         keys = ("cards", "decks", "zones", "pieces")
         require(all(type(data[k]) is int and 0 <= data[k] <= 100000 for k in keys))
-        return {k:data[k] for k in keys}
+        result = {k:data[k] for k in keys}
+        if "native_turn" in data:
+            turn = data["native_turn"]
+            require(type(turn) is dict and turn["state"] in ("active","unknown","disabled"))
+            result["native_turn"] = {"state": turn["state"]}
+            if turn["state"] == "active":
+                require(turn["color"] in ("White","Brown","Red","Orange","Yellow",
+                                          "Green","Teal","Blue","Purple","Pink"))
+                result["native_turn"]["color"] = turn["color"]
+        return result
     if name == "notebook_read":
         exists, body = data["exists"], data["body"]
         require(type(exists) is bool and (bridge.valid("text", body) if exists else body == ""))

@@ -1,9 +1,9 @@
 -- Standalone Global for a dedicated utility table. Never paste over another Global.
 local protocol="gway-tabletop/1"
 local title="GWay Rules"
-local enabled,epoch,seq,cache,owned
+local enabled,epoch,seq,cache,owned,shareTurns
 local function reset(active)
-    enabled,seq,cache,owned=active,0,{},nil
+    enabled,seq,cache,owned,shareTurns=active,0,{},nil,false
     epoch=""
     for i=1,4 do epoch=epoch..string.format("%08x",math.random(1,99999999)) end
 end
@@ -11,6 +11,10 @@ function onLoad() reset(false) end
 function onPlayerChangeColor() reset(false) end
 function onPlayerDisconnect() reset(false) end
 function onChat(message,p)
+    if message=="!table turns on" or message=="!table turns off" then
+        if p.host and enabled then shareTurns=message=="!table turns on" end
+        return false
+    end
     if message~="!table on" and message~="!table off" then return true end
     if p.host then reset(message=="!table on") end
     return false
@@ -31,6 +35,16 @@ local function page()
     if not found and owned then return nil,"forbidden" end
     return found
 end
+local seats={White=true,Brown=true,Red=true,Orange=true,Yellow=true,Green=true,
+             Teal=true,Blue=true,Purple=true,Pink=true}
+local function nativeTurn()
+    if Turns.enable==false then return {state="disabled"} end
+    if Turns.enable==true then
+        local color=Turns.turn_color
+        if seats[color] then return {state="active",color=color} end
+    end
+    return {state="unknown"}
+end
 local function inventory()
     local held={}
     for _,color in ipairs(Player.getAvailableColors()) do
@@ -49,6 +63,10 @@ local function inventory()
             local key=({Card="cards",Deck="decks",Figurine="pieces"})[o.type]
             counts[key]=counts[key]+1
         end
+    end
+    if shareTurns then
+        local ok,turn=pcall(nativeTurn)
+        counts.native_turn=ok and turn or {state="unknown"}
     end
     return counts
 end
