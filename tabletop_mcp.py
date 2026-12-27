@@ -12,6 +12,11 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "table_status": ("table_status", "Observe whether the standalone utility adapter is enabled. No process control."),
+    "table_inventory": ("table_inventory", "Count opted-in public objects by category without identities or contents."),
+    "notebook_read": ("notebook_read", "Read only this session's managed public Grey GWay Rules tab."),
+    "notebook_write": ("notebook_write", "Create or replace only this session's managed public Grey GWay Rules text."),
+    "chat_announce": ("chat_announce", "Send plain text to everyone as GWay, never as a player. Public only."),
     "game_state": ("game_state", "Custom game public zones, turn, Gold and Wound counts."),
     "game_hand": ("game_hand", "Read only the custom game's assigned Blue hand."),
     "game_play": ("game_play", "Play one Blue command in the custom game with the current revision."),
@@ -33,8 +38,10 @@ TOOLS = {
     "card_flip": ("flip", "Turn over a loose table card."),
     "deck_collect": ("collect", "Collect all active cards including hands. Leave reserve jokers."),
 }
-PUBLIC = {"game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
+PUBLIC = {"table_status", "table_inventory", "notebook_read", "game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
+    "text": {"type": "string", "minLength": 1, "maxLength": 240,
+             "description": "Public plain text, one line up to 240 UTF-8 bytes without markup."},
     "command": {"type": "string", "maxLength": 128,
                 "description": "choose N, draw, summon ID, gold ID, power IDs, challenge IDs, respond [IDs], bury ID, destroy ID, end"},
     "slots": {"type": "string", "minLength": 1, "pattern": "^(keep|1?2?3?4?5?)$"},
@@ -48,7 +55,7 @@ FIELDS = {
                    "description": "Unique mutation ID. Preserve it and all arguments on retry."},
     **{k: {"type": "number", "minimum": -40, "maximum": 40} for k in ("x", "z")},
 }
-ERRORS = frozenset("""order_disabled disabled invalid_arguments request_conflict busy stale_revision
+ERRORS = frozenset("""outcome_unknown order_disabled disabled invalid_arguments request_conflict busy stale_revision
 invalid_identity missing_card moving overlapping_hands invalid_index foreign_cards
 locked_object check_reserve forbidden unknown_deck unknown_target invalid_count
 unknown_hand place_one_card_on_table check_table timeout_check_table""".split())
@@ -104,6 +111,20 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name == "table_status":
+        require(type(data["enabled"]) is bool)
+        return {"enabled": data["enabled"]}
+    if name == "table_inventory":
+        keys = ("cards", "decks", "zones", "pieces")
+        require(all(type(data[k]) is int and 0 <= data[k] <= 100000 for k in keys))
+        return {k:data[k] for k in keys}
+    if name == "notebook_read":
+        exists, body = data["exists"], data["body"]
+        require(type(exists) is bool and (bridge.valid("text", body) if exists else body == ""))
+        return {"exists":exists, "body":body}
+    if name in ("chat_announce", "notebook_write"):
+        require(data["accepted"] is True)
+        return {"accepted":True}
     if name.startswith("game_"):
         def identifier(key):
             require(type(key) is str and re.fullmatch("[A-Z][A-Z0-9_]{0,11}", key))
