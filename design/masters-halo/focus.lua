@@ -1,4 +1,4 @@
--- Dedicated synthetic lab. No commands, chat, save writes or gameplay hooks.
+-- Standalone lab. No commands, chat, save writes or gameplay hooks.
 local seats={"White","Blue"}
 local focus={}
 local function close(c)
@@ -33,7 +33,7 @@ local function eligible(c,o)
     for _,zone in ipairs(o.getZones()) do
         if zone.type~="Hand" or not owner then return end
     end
-    -- Only the two generated lab cards, after location and viewer checks.
+    -- Only registered cards, after location and viewer checks.
     local id=lab.cards[guid]
     if o.getGMNotes()~="gway:game:masters:"..id then return end
     return c..id,player.steam_id,owner
@@ -62,6 +62,7 @@ end
 
 function onObjectHover(c,o)
     if focus[c] and focus[c].object~=o then close(c) end
+    if lab.preview and o and o.type=="Card" then onScriptingButtonDown(1,c) end
 end
 
 local function clear()

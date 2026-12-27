@@ -74,3 +74,15 @@ assert(not views.WhiteARI2)
 env.onLoad()
 assert(not next(views))
 print("Masters private focus events passed")
+
+env.lab.preview=true
+a.is_face_down=false
+w.hover=a
+env.onObjectHover("White",a)
+assert(views.WhiteARI2 and not views.BlueARI2)
+env.onObjectHover("White",nil)
+assert(not views.WhiteARI2)
+w.hand={a}
+b.hover=a
+env.onObjectHover("Blue",a)
+assert(not views.BlueARI2)
