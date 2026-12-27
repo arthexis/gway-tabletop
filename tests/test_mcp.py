@@ -189,7 +189,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
             frame = rpc("tools/call", name="notebook_write", arguments=args)
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-c", start, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-            data, _ = await asyncio.wait_for(proc.communicate((json.dumps(frame)+"\\n").encode()), 12)
+            data, _ = await asyncio.wait_for(proc.communicate((json.dumps(frame)+"\n").encode()), 12)
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(seen, [dict(messageID=2, customMessage=dict(
             protocol=mcp.bridge.PROTOCOL, action="notebook_write", **args))])
