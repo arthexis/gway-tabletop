@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 20)
+        self.assertEqual(len(catalog["tools"]), 25)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)
@@ -132,6 +132,69 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                 receipt = await mcp.invoke("poker_exchange", dict(args, slots=slots))
                 self.assertEqual(receipt["result"], dict(active=54, verified=True))
                 call.assert_awaited_with("exchange", timeout=6, slots=slots, **args)
+
+    async def test_utility(self):
+        async def run(name, **args):
+            msg = await mcp.dispatch(rpc("tools/call", name=name, arguments=args))
+            return json.loads(msg["result"]["content"][0]["text"])
+
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            args = dict(revision=REV, request_id=RID)
+            for text in ("", "  ", "x"*241, "á"*121, "[red]", "<b>", "a\nb", None):
+                self.assertEqual((await run("chat_announce", text=text, **args))["error"], "invalid_arguments")
+            for bad in (dict(player="Blue"), dict(color="Black"), dict(index=0), dict(lua="x")):
+                self.assertEqual((await run("notebook_write", text="x", **bad, **args))["error"], "invalid_arguments")
+            call.assert_not_called()
+            for name, result in [("table_status",dict(enabled=False)),
+                                 ("table_inventory",dict(cards=2,decks=1,zones=1,pieces=0)),
+                                 ("notebook_read",dict(exists=True,body="Pública"))]:
+                call.return_value = dict(revision=REV, result=dict(result, hidden="SECRET"))
+                self.assertEqual((await run(name))["result"], result)
+            call.return_value = dict(revision=REV, result=dict(exists=False,body="SECRET"))
+            self.assertEqual((await run("notebook_read"))["error"], "provider_unavailable")
+            for name in ("chat_announce","notebook_write"):
+                call.return_value = dict(revision=REV, result=dict(accepted=True, hidden="SECRET"))
+                self.assertEqual((await run(name, text="Hola", **args))["result"], {"accepted":True})
+                call.assert_awaited_with(name, text="Hola", timeout=6, **args)
+                call.side_effect = TimeoutError()
+                self.assertEqual((await run(name, text="Hola", **args))["error"], "outcome_unknown")
+                call.side_effect = None
+
+    async def test_utility_stdio_loopback(self):
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        seen = []
+
+        async def fake(reader, writer):
+            packet = json.loads(await reader.read())
+            writer.close()
+            seen.append(packet)
+            q = packet["customMessage"]
+            _, out = await asyncio.open_connection("127.0.0.1", port)
+            response = {**q, "revision": REV, "result": {"accepted": True, "private": "SECRET"}}
+            out.write(json.dumps(dict(messageID=4, customMessage=response)).encode())
+            await out.drain()
+            out.close()
+            await out.wait_closed()
+
+        async with await asyncio.start_server(fake, "127.0.0.1", 0) as server:
+            game = server.sockets[0].getsockname()[1]
+            # Test process only. No provider argument exposes transport overrides.
+            start = ("import bridge, functools, runpy; "
+                     f"bridge.request=functools.partial(bridge.request,game_port={game},reply_port={port}); "
+                     "runpy.run_path('tabletop_mcp.py',run_name='__main__')")
+            args = dict(text="Prueba", revision=REV, request_id=RID)
+            frame = rpc("tools/call", name="notebook_write", arguments=args)
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", start, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            data, _ = await asyncio.wait_for(proc.communicate((json.dumps(frame)+"\n").encode()), 12)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(seen, [dict(messageID=2, customMessage=dict(
+            protocol=mcp.bridge.PROTOCOL, action="notebook_write", **args))])
+        receipt = json.loads(json.loads(data)["result"]["content"][0]["text"])
+        self.assertEqual(receipt, dict(request_id=RID, revision=REV, result={"accepted":True}))
 
     async def test_real_loopback(self):
         async def fake(reader, writer):

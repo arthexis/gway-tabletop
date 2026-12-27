@@ -255,6 +255,8 @@ deal occurred. Disable controls and confirm snapshot returns disabled.
 
 ## P3 GWay Remote provider
 
+See [generic table tools and capability audit](UTILITY.md) for the standalone utility adapter, host consent and limitations.
+
 The provider speaks newline-delimited MCP JSON-RPC over stdio (2025-03-26).
 It uses only Python 3.11+ and the standard library. The existing GWay gateway
 authenticates the caller, adds and consumes the routing argument `node`, and
@@ -263,9 +265,9 @@ operator. A local caller can otherwise invoke every declared tool.
 
 | GWay scope | Federated names (prefix each with `tabletop__`) |
 | --- | --- |
-| gway:read | status, deck_list, snapshot, deck_inspect, events, game_state |
+| gway:read | table_status, table_inventory, notebook_read, status, deck_list, snapshot, deck_inspect, events, game_state |
 | gway:execute for private reads | hand_inspect, deck_order, diagnostics, poker_state, game_hand |
-| gway:execute for mutations | deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange, game_play |
+| gway:execute for mutations | chat_announce, notebook_write, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange, game_play |
 
 The read projection drops order even if local order inspection is enabled.
 A snapshot includes visible loose card faces, table handles, counts and
@@ -274,7 +276,7 @@ Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 20 local
+From the checkout, run the following in PowerShell. It lists all 25 local
 names without contacting a game or registering anything.
 
 ```powershell

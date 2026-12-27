@@ -84,6 +84,21 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 return json.loads(result["content"][0]["text"])
 
             catalog = (await call("tools/list"))["tools"]
+            self.assertEqual(len(catalog), 25)
+            sys.path.insert(0, str(installer.SOURCE/"native-contract"))
+            self.addCleanup(sys.path.pop, 0)
+            from gway_remote import native_node as node
+            registration, = node.registrations(root)
+            self.assertEqual(registration.revision, rev)
+            self.assertEqual(registration.argv, tuple(argv))
+            request = dict(node="test-node",request_id="b"*32,operation="provider_list")
+            def remote(**changes):
+                return node.dispatch(root, "test-node", {**request, **changes})["result"]
+            listing = remote()["providers"][0]["tools"]
+            self.assertEqual(len(listing), len(catalog))
+            for tool in ("chat_announce","notebook_write"):
+                with self.assertRaises(node.NodeProviderError):
+                    remote(operation="provider_read",provider="tabletop",tool=tool,arguments={})
             probe = next(t for t in catalog if t["name"]=="status")
             self.assertTrue(probe["annotations"]["readOnlyHint"])
             self.assertFalse(probe["inputSchema"]["additionalProperties"])
@@ -108,10 +123,13 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await status())["error"], "provider_unavailable")
                 ready = await status()
                 self.assertIs(ready["connected"],True)
+                routed = await asyncio.to_thread(remote, operation="provider_read",
+                                                  provider="tabletop", tool="status", arguments={})
+                self.assertIs(json.loads(routed["content"][0]["text"])["connected"], True)
                 if os.name == "nt":
                     self.assertIn(ready["session"],("locked","unlocked","unknown","unavailable"))
             self.assertIs((await status())["connected"], False)
-            self.assertEqual(len(packets),2)
+            self.assertEqual(len(packets),3)
             for packet in packets:
                 self.assertEqual(packet["messageID"],2)
                 q = packet["customMessage"]
@@ -120,6 +138,9 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(q["protocol"],"gway-tabletop/1")
             self.assertNotEqual(packets[0]["customMessage"]["request_id"],
                                 packets[1]["customMessage"]["request_id"])
+            candidate.write_text(json.dumps(dict(manifest,sha256="0"*64)))
+            with self.assertRaises(ValueError):
+                node.registrations(root)
             candidate.write_bytes(b"conflict")
             run("--install",ok=False)
             self.assertEqual(candidate.read_bytes(),b"conflict")

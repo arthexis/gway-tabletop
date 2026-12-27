@@ -28,6 +28,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - uses: actions/checkout@v4
+        with:
+          repository: arthexis/gway-remote
+          ref: a2d3050fa160d7e0cff6d47152349afbf1edc936
+          path: native-contract
+          persist-credentials: false
       - run: python -m unittest discover -s tests -p test_native_provider.py -v
         env:
           TABLETOP_ISOLATED_RUNNER: "yes"
@@ -36,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.2
+      - run: lua5.2 tests/utility.lua
       - run: lua5.2 tests/global.lua
       - run: lua5.2 tests/poker.lua
       - run: lua5.2 tests/operations.lua
