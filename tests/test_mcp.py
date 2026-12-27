@@ -27,7 +27,7 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                               input="".join(json.dumps(x)+"\n" for x in frames))
         init, catalog, invalid, pong = [json.loads(line)["result"] for line in proc.stdout.splitlines()]
         self.assertEqual(init["protocolVersion"], "2025-03-26")
-        self.assertEqual(len(catalog["tools"]), 20)
+        self.assertEqual(len(catalog["tools"]), 25)
         self.assertTrue(invalid["isError"])
         self.assertEqual(pong, {})
         self.assertFalse(proc.stderr)
@@ -132,6 +132,33 @@ class Provider(unittest.IsolatedAsyncioTestCase):
                 receipt = await mcp.invoke("poker_exchange", dict(args, slots=slots))
                 self.assertEqual(receipt["result"], dict(active=54, verified=True))
                 call.assert_awaited_with("exchange", timeout=6, slots=slots, **args)
+
+    async def test_utility(self):
+        async def run(name, **args):
+            msg = await mcp.dispatch(rpc("tools/call", name=name, arguments=args))
+            return json.loads(msg["result"]["content"][0]["text"])
+
+        with patch("bridge.request", new_callable=AsyncMock) as call:
+            args = dict(revision=REV, request_id=RID)
+            for text in ("", "  ", "x"*241, "á"*121, "[red]", "<b>", "a\nb", None):
+                self.assertEqual((await run("chat_announce", text=text, **args))["error"], "invalid_arguments")
+            for bad in (dict(player="Blue"), dict(color="Black"), dict(index=0), dict(lua="x")):
+                self.assertEqual((await run("notebook_write", text="x", **bad, **args))["error"], "invalid_arguments")
+            call.assert_not_called()
+            for name, result in [("table_status",dict(enabled=False)),
+                                 ("table_inventory",dict(cards=2,decks=1,zones=1,pieces=0)),
+                                 ("notebook_read",dict(exists=True,body="Pública"))]:
+                call.return_value = dict(revision=REV, result=dict(result, hidden="SECRET"))
+                self.assertEqual((await run(name))["result"], result)
+            call.return_value = dict(revision=REV, result=dict(exists=False,body="SECRET"))
+            self.assertEqual((await run("notebook_read"))["error"], "provider_unavailable")
+            for name in ("chat_announce","notebook_write"):
+                call.return_value = dict(revision=REV, result=dict(accepted=True, hidden="SECRET"))
+                self.assertEqual((await run(name, text="Hola", **args))["result"], {"accepted":True})
+                call.assert_awaited_with(name, text="Hola", timeout=6, **args)
+                call.side_effect = TimeoutError()
+                self.assertEqual((await run(name, text="Hola", **args))["error"], "outcome_unknown")
+                call.side_effect = None
 
     async def test_real_loopback(self):
         async def fake(reader, writer):

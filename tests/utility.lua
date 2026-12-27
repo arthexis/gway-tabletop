@@ -1,0 +1,58 @@
+-- Offline native API doubles, no real TTS connection.
+local tabs,chat,response={},{}
+function printToAll(text) table.insert(chat,text) end
+function sendExternalMessage(r) response=r end
+Notes={
+    getNotebookTabs=function() return tabs end,
+    addNotebookTab=function(t) t.index=#tabs table.insert(tabs,t) return t.index end,
+    editNotebookTab=function(t) tabs[t.index+1].body=t.body end
+}
+function getObjectsWithTag(tag)
+    assert(tag=="GWayPublic")
+    return {{type="Card",is_face_down=true,resting=true},
+        {type="Scripting"},{type="Deck",resting=true,use_hands=false,getZones=function() return {} end},
+        {type="Figurine",resting=true,use_hands=false,getZones=function() return {{type="Hidden"}} end}}
+end
+dofile("lua/Utility.lua")
+onLoad()
+local function call(action,n,text,revision)
+    response=nil
+    onExternalMessage({protocol="gway-tabletop/1",action=action,request_id=string.rep(n,32),
+        text=text,revision=revision})
+    return assert(response)
+end
+assert(not call("table_status","0").result.enabled)
+onChat("!table on",{host=false})
+assert(call("notebook_read","1").error=="disabled")
+onChat("!table on",{host=true})
+local counts=call("table_inventory","2").result
+assert(counts.cards==0 and counts.zones==1 and counts.decks==1 and counts.pieces==0)
+tabs[1]={title="Private",color="Blue",body="SECRET",index=0}
+local before=call("notebook_read","3")
+assert(not before.result.exists and before.result.body=="")
+local rev=before.revision
+assert(call("chat_announce","4","[red]",rev).error=="invalid_arguments")
+local done=call("chat_announce","4","Hola",rev)
+assert(done.result.accepted and call("chat_announce","4","Hola",rev).revision==done.revision)
+assert(#chat==1 and chat[1]=="GWay · Hola")
+assert(call("chat_announce","4","Other",rev).error=="request_conflict")
+assert(call("notebook_write","5","Uno",rev).error=="stale_revision")
+local first=call("notebook_write","5","Uno",done.revision)
+assert(first.result.accepted and tabs[2].color=="Grey")
+assert(call("notebook_read","6").result.body=="Uno")
+local edit=call("notebook_write","7","Dos",first.revision)
+assert(edit.result.accepted and tabs[2].body=="Dos" and tabs[1].body=="SECRET")
+tabs[2].color="White"
+assert(call("notebook_read","8").error=="forbidden")
+tabs[2].color="Grey"
+tabs[2].body="Human edit"
+assert(call("notebook_write","9","Tres",edit.revision).error=="forbidden")
+assert(tabs[2].body=="Human edit")
+onPlayerChangeColor()
+assert(call("table_inventory","a").error=="disabled")
+onChat("!table on",{host=true})
+assert(call("notebook_read","b").error=="forbidden")
+assert(call("chat_announce","4","Hola",rev).error=="stale_revision")
+onLoad()
+assert(not call("table_status","c").result.enabled)
+print("Utility adapter passed")
