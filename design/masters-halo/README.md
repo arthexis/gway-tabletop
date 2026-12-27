@@ -1,3 +1,18 @@
+# Laboratorio TTS · Masters
+
+Desde la raíz del checkout de esta PR, con Python 3.11+ y Pillow 10.1–13, genera una carpeta nueva. El comando rechaza carpetas existentes.
+
+```powershell
+py -3 masters_lab.py .\HaloLab1 --pair 1
+py -3 masters_lab.py .\HaloLab2 --pair 2
+```
+
+Cada carpeta contiene una partida independiente Halo.json y PNG locales. Para probar, usa una sesión vacía de laboratorio. Con el juego cerrado, copia **solo** Halo.json a la carpeta de Saves de TTS con un nombre TS_Save_N.json donde N sea un número libre. No reemplaces ningún archivo. Conserva la carpeta de PNG en su ubicación original. Abre Games → Saved Games y carga Masters Halo Lab 1 (Primavera y Verano) o 2 (Otoño e Invierno). Nunca uses Additive Load ni pegues el script en otra mesa. Las URI file locales requieren acceso a esos mismos archivos en cada cliente. No se suben imágenes. Si no se cargan, detén la prueba.
+
+Ocupa White o Blue en una cuenta Steam identificada. Apunta a una carta visible y mantén pulsado **Scripting Button 1** (revisa su asignación en Controls). Suelta o cambia el puntero para cerrar. ALT sigue siendo el visor nativo. El halo es una ampliación independiente de Global XML con imágenes, texto y medallón alrededor de la marina. Los dos objetos físicos por partida comparten la pintura sintética de control. No llevan texto en la cara. El presupuesto numérico procede del fixture P6 y no define habilidades. No se integra con la mano lógica del motor Custom.lua.
+
+El ensayo usa exclusivamente cartas públicas boca arriba o cartas visibles en la mano física propia, sin otras zonas, scripts ni ocultaciones adicionales. Los paneles nacen inactivos y cada uno restringe su visibilidad a un solo color. Se comprueba la identidad Steam durante el foco. Los recursos y el catálogo sintético se distribuyen a todos los clientes. Esto es aislamiento visual, sin confidencialidad ante inspección del XML, host o save. No introducir secretos. Pendiente validar en TTS real los tipos de zona, la asignación de teclas, la carga de assets, el escalado y la transición de asientos con dos clientes. Verificar que Blue no obtiene el panel de White cuando White examina su mano y viceversa, incluso al salir o cambiar de asiento.
+
 # Masters of the Art · Estudio 01
 
 ![Cuatro variantes](contact.svg)
@@ -21,7 +36,7 @@ Un corte diagonal abre la ficha. El crédito y el título usan la jerarquía de 
 | Otoño | Dos platillos y rombo | Libra abre la estación. Equilibrio visual provisional. Sin mecánica inferida. |
 | Invierno | Crestas quebradas y hexágono | Capricornio abre la estación. Silueta provisional. Sin mecánica inferida. |
 
-## Adaptación futura a TTS
+## Criterios de integración a TTS
 
 [Eventos](https://api.tabletopsimulator.com/events/) documenta `onObjectHover(player_color, object)` y botones de scripting, sin un evento específico documentado para detectar ALT ni coordenadas fiables del visor ampliado. Conservar ALT nativo. Usar un botón de scripting libre en Masters para mantener el foco explícito sobre el objeto bajo el puntero. Al soltar, cancelar. Para ese modo, pintar una imagen ampliada y halo en el mismo sistema de coordenadas de [Global UI](https://api.tabletopsimulator.com/ui/), con zonas decorativas sin captura de rayos. Object UI está ligada al objeto físico y no garantiza alineación ni privacidad en ALT. Integrar un contenedor reservado en el XML existente, sin reemplazar otras interfaces.
 
