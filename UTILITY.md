@@ -1,6 +1,6 @@
 # Tabletop capability audit
 
-The source provider advertises **25** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
+The source provider advertises **30** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
 
 ## Independent utility table
 
@@ -33,7 +33,7 @@ The utility revision tracks write attempts, not object changes. Retry uncertain 
 | Poker Global | snapshot, deck_list, deck_inspect, events, diagnostics, hand_inspect, deck_order, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_state, poker_exchange. Private access depends on local view and phase. | No generic ownership, focus or selection. A local face check does not verify remote play. |
 | Custom Global | game_state, game_hand and game_play. Logical zones, rounds and assigned Blue actions only. | Masters fixture semantics only. The separate #26 gallery does not implement game actions or MCP focus. |
 | Tomo | Local gestures, Notebook, turns of cards, groups, pawns, marks and save callbacks in its own Global. | No external handler. No remote unlocked catalog, Pase or Suerte executor. See [#19](https://github.com/arthexis/gway-tabletop/issues/19) and [#31](https://github.com/arthexis/gway-tabletop/issues/31). |
-| Persistence and recovery | Local update-global checks a selected save. Prior human testing verified an updater reload. | No MCP save, load, engine restart or navigation. [#29](https://github.com/arthexis/gway-tabletop/issues/29) tracks fresh-copy verification and recovery. |
+| Persistence and recovery | Local update-global checks a selected save. Prior human testing verified an updater reload. | [Owner-assisted fresh copies and reload](LIFECYCLE.md) require local participation. No unattended disk save or engine restart. [#29](https://github.com/arthexis/gway-tabletop/issues/29) tracks fresh-copy verification and recovery. |
 
 The [editor protocol](https://api.tabletopsimulator.com/externaleditorapi/) offers script retrieval (0) independently of a custom Lua handler. Save & Play (1) replaces scripts and reloads the last save, losing unsaved changes. Game Saved (6) is a notification from TTS. Neither supplies a save-to-new-slot request. Arbitrary execution (3) is excluded. Rewind checkpoints, object reload and onSave serialization are not a new disk save. No documented general engine start/stop was found. Without an editor even editor-side recovery is unavailable.
 

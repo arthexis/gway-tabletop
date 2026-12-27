@@ -7,11 +7,17 @@ import sys
 from uuid import uuid4
 
 import bridge
+import lifecycle
 
 VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "editor_probe": ("editor_probe", "Check editor response independently from Lua. Returns no script contents."),
+    "save_prepare": ("save_prepare", "Ask the armed owner console to observe one new manual TTS save. No disk save command."),
+    "save_verify": ("save_verify", "Check the local ticket receipt. Never returns paths or contents."),
+    "reload_preview": ("reload_preview", "Check eligibility for a locally confirmed Save & Play of the fresh copy."),
+    "reload_request": ("reload_request", "Request local confirmation to reload the active fresh copy. Unsaved changes are discarded. Check save_verify."),
     "table_status": ("table_status", "Observe whether the standalone utility adapter is enabled. No process control."),
     "table_inventory": ("table_inventory", "Public object counts and optional host-shared native turn color."),
     "notebook_read": ("notebook_read", "Read only this session's managed public Grey GWay Rules tab."),
@@ -40,6 +46,8 @@ TOOLS = {
 }
 PUBLIC = {"table_status", "table_inventory", "notebook_read", "game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
+    "ticket": {"type":"string","pattern":"^[a-f0-9]{32}$","description":"Short-lived ticket from the local host console."},
+    "copy_id": {"type":"string","pattern":"^[a-f0-9]{32}$","description":"Opaque verified copy receipt."},
     "text": {"type": "string", "minLength": 1, "maxLength": 240,
              "description": "Public plain text, one line up to 240 UTF-8 bytes without markup."},
     "command": {"type": "string", "maxLength": 128,
@@ -62,6 +70,8 @@ unknown_hand place_one_card_on_table check_table timeout_check_table""".split())
 
 
 def fields(action):
+    if action in lifecycle.FIELDS:
+        return lifecycle.FIELDS[action]
     keys = bridge.SCHEMA[action].split()
     if action in bridge.WRITES:
         keys.extend(("revision", "request_id"))
@@ -78,7 +88,7 @@ def declarations():
                    inputSchema=dict(type="object", properties=properties,
                                     required=keys, additionalProperties=False),
                    annotations=dict(readOnlyHint=name in PUBLIC,
-                                    destructiveHint=action in bridge.WRITES))
+                                    destructiveHint=action in bridge.WRITES or action in lifecycle.WRITES))
 
 
 def require(ok):
@@ -247,6 +257,8 @@ async def invoke(name, args):
     if type(name) is not str or name not in TOOLS or type(args) is not dict:
         return {"error": "invalid_tool_call"}
     action = TOOLS[name][0]
+    if action in lifecycle.FIELDS:
+        return await asyncio.to_thread(lifecycle.operation, action, args)
     if (set(args) != set(fields(action)) or
             not all(bridge.valid(k, v) for k, v in args.items()) or
             (action == "cut" and not 2 <= args["count"] <= 52)):
@@ -314,7 +326,7 @@ async def dispatch(req, *, session_check=None):
         else:
             data = await invoke(name, params.get("arguments", {}))
             if session_check() != "unlocked":
-                write = type(name) is str and name in TOOLS and TOOLS[name][0] in bridge.WRITES
+                write = type(name) is str and name in TOOLS and (TOOLS[name][0] in bridge.WRITES or name in lifecycle.WRITES)
                 data = {"error": "outcome_unknown" if write else "session_unavailable"}
         result = {"content": [{"type": "text", "text": json.dumps(data)}],
                   "isError": "error" in data}

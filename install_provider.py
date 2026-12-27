@@ -28,7 +28,7 @@ def bundle(revision):
         raise ValueError("checkout is not at requested commit")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:
-        for name in ("bridge.py", "tabletop_mcp.py"):
+        for name in ("bridge.py", "tabletop_mcp.py", "tabletop.py", "lifecycle.py"):
             source = git("cat-file", "blob", revision + ":" + name)
             compile(source, name, "exec")
             archive.writestr(zipfile.ZipInfo(name), source)
