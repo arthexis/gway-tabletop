@@ -33,6 +33,7 @@ jobs:
           repository: arthexis/gway-remote
           ref: a2d3050fa160d7e0cff6d47152349afbf1edc936
           path: native-contract
+          sparse-checkout: gway_remote
           persist-credentials: false
       - run: python -m unittest discover -s tests -p test_native_provider.py -v
         env:
