@@ -17,6 +17,24 @@ from provider_manifest import manifest
 
 
 class Integration(unittest.TestCase):
+    def test_staged_catalog(self):
+        import tempfile
+        from unittest.mock import patch
+        import install_provider
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
+            rev = install_provider.git("rev-parse", "HEAD").decode().strip()
+            raw = install_provider.prepare(rev, True)
+            self.assertEqual(set(raw), MANIFEST_FIELDS_V1)
+            raw["argv"] = tuple(raw["argv"])
+            reg = SourceRegistration(**raw, enabled=True, run_as=pwd.getpwuid(os.geteuid()).pw_name)
+            tools = list_source_tools(reg)
+            scopes = classify_source_catalog(reg, tools)
+            self.assertIn("status", {t["name"] for t in scopes["read"]})
+            self.assertIn("deck_deal", {t["name"] for t in scopes["execute_required"]})
+            tool = next(t for t in tools if t["name"] == "deck_deal")
+            with self.assertRaises(SourceProtocolError):
+                call_source_tool(reg, "deck_deal", {}, tool, authorized_scope="read")
+
     def test_gateway(self):
         raw = manifest("a"*40, str(Path("gway-tabletop-mcp").resolve()))
         self.assertEqual(set(raw), MANIFEST_FIELDS_V1)
