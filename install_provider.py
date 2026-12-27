@@ -64,8 +64,17 @@ def private_acl(path):
                                        None, c.byref(acl), None, c.byref(descriptor))
         if rc:
             raise c.WinError(rc)
-        if not acl.value or not api.EqualSid(owner, c.c_void_p.from_buffer(user)):
-            raise ValueError("expected current-user owner and restrictive DACL")
+        current = c.c_void_p.from_buffer(user)
+        # Elevated hosted runners create files owned by their token's default
+        # owner (Administrators). Only accept that SID when it is our own default.
+        default = c.create_string_buffer(512)
+        if not api.GetTokenInformation(token, 4, default, len(default), c.byref(size)):
+            raise c.WinError(c.get_last_error())
+        if not acl.value or not owner.value or not (
+            api.EqualSid(owner, current) or
+            (api.IsWellKnownSid(owner, 26) and api.EqualSid(owner, c.c_void_p.from_buffer(default)))
+        ):
+            raise ValueError("expected user token ownership and restrictive DACL")
         for i in range(w.WORD.from_address(acl.value + 4).value):
             ace = c.c_void_p()
             if not api.GetAce(acl, i, c.byref(ace)):
@@ -76,8 +85,9 @@ def private_acl(path):
             if kind != 0:
                 raise ValueError("unsupported access entry")
             sid = c.c_void_p(ace.value + 8)
-            if not (api.EqualSid(owner, sid) or api.IsWellKnownSid(sid, 22)
-                    or api.IsWellKnownSid(sid, 26)):  # LocalSystem, Administrators
+            if not (api.EqualSid(current, sid) or api.IsWellKnownSid(sid, 22)
+                    or api.IsWellKnownSid(sid, 26)  # LocalSystem, Administrators
+                    or c.string_at(sid, 12) == bytes.fromhex("010100000000000304000000")):  # OWNER RIGHTS
                 raise ValueError("unexpected user in Remote ACL")
     finally:
         if descriptor.value:
