@@ -17,6 +17,28 @@ from provider_manifest import manifest
 
 
 class Integration(unittest.TestCase):
+    def test_staged_catalog(self):
+        import tempfile
+        from unittest.mock import patch
+        import install_provider
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
+            rev = install_provider.git("rev-parse", "HEAD").decode().strip()
+            root = Path(tmp)/"GWay Remote"
+            root.mkdir(mode=0o700)
+            meta = install_provider.prepare(rev, True)
+            python = str(Path(sys.executable).resolve())
+            # POSIX registry fixture only. Windows Remote owns the sidecar loader.
+            reg = SourceRegistration(source_id="tabletop", revision=meta["revision"],
+                                     executable=python, argv=(python,"-I","-S",str(root/"tabletop.pyz")),
+                                     enabled=True, run_as=pwd.getpwuid(os.geteuid()).pw_name)
+            tools = list_source_tools(reg)
+            scopes = classify_source_catalog(reg, tools)
+            self.assertIn("status", {t["name"] for t in scopes["read"]})
+            self.assertIn("deck_deal", {t["name"] for t in scopes["execute_required"]})
+            tool = next(t for t in tools if t["name"] == "deck_deal")
+            with self.assertRaises(SourceProtocolError):
+                call_source_tool(reg, "deck_deal", {}, tool, authorized_scope="read")
+
     def test_gateway(self):
         raw = manifest("a"*40, str(Path("gway-tabletop-mcp").resolve()))
         self.assertEqual(set(raw), MANIFEST_FIELDS_V1)

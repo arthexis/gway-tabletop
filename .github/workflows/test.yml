@@ -15,6 +15,43 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install "Pillow>=10.1,<14"
       - run: python -m unittest discover -s tests -v
+  native-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: arthexis/gway-remote
+          ref: a2d3050fa160d7e0cff6d47152349afbf1edc936
+          path: native-contract
+          sparse-checkout: gway_remote
+          persist-credentials: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-python-contract
+          path: native-contract/gway_remote
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: native-source
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-python-contract
+          path: native-contract/gway_remote
+      - run: python -m unittest discover -s tests -p test_native_provider.py -v
+        env:
+          TABLETOP_ISOLATED_RUNNER: "yes"
   lua:
     runs-on: ubuntu-latest
     steps:

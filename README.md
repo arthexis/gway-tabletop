@@ -319,6 +319,8 @@ Use an immutable, trusted checkout pinned to a full commit. Choose one executabl
   configuration. Distinguish a missing SSH route from a reachable provider
   reporting the game offline.
 
+For the proposed native Windows node, see [per-user package and registration](WINDOWS_PROVIDER.md). The SSH relay above is a separate POSIX option.
+
 Preview the node registry v1 manifest from the pinned checkout on POSIX.
 
 ```sh
