@@ -20,6 +20,8 @@ TOOLS = {
     "reload_request": ("reload_request", "Request local confirmation to reload the active fresh copy. Unsaved changes are discarded. Check save_verify."),
     "table_status": ("table_status", "Observe whether the standalone utility adapter is enabled. No process control."),
     "table_inventory": ("table_inventory", "Public object counts and optional host-shared native turn color."),
+    "object_inspect": ("object_inspect", "Inspect only the host-granted public figurine. No arbitrary target."),
+    "object_highlight": ("object_highlight", "Consume one host-approved two-second public highlight."),
     "notebook_read": ("notebook_read", "Read only this session's managed public Grey GWay Rules tab."),
     "notebook_write": ("notebook_write", "Create or replace only this session's managed public Grey GWay Rules text."),
     "chat_announce": ("chat_announce", "Send plain text to everyone as GWay, never as a player. Public only."),
@@ -52,6 +54,7 @@ FIELDS = {
              "description": "Public plain text, one line up to 240 UTF-8 bytes without markup."},
     "command": {"type": "string", "maxLength": 128,
                 "description": "choose N, draw, summon ID, gold ID, power IDs, challenge IDs, respond [IDs], bury ID, destroy ID, end"},
+    "handle": {"type":"string", "pattern":"^[a-f0-9]{32}$", "description":"Use only the current object_inspect handle."},
     "slots": {"type": "string", "minLength": 1, "pattern": "^(keep|1?2?3?4?5?)$"},
     "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
@@ -137,11 +140,16 @@ def sanitize(name, data):
                                           "Green","Teal","Blue","Purple","Pink"))
                 result["native_turn"]["color"] = turn["color"]
         return result
+    if name == "object_inspect":
+        require(bridge.valid("handle", data["handle"]) and type(data["yaw"]) is int
+                and 0 <= data["yaw"] < 360 and type(data["public_zone"]) is bool
+                and type(data["highlight_allowed"]) is bool)
+        return {k:data[k] for k in ("handle","yaw","public_zone","highlight_allowed")}
     if name == "notebook_read":
         exists, body = data["exists"], data["body"]
         require(type(exists) is bool and (bridge.valid("text", body) if exists else body == ""))
         return {"exists":exists, "body":body}
-    if name in ("chat_announce", "notebook_write"):
+    if name in ("chat_announce", "notebook_write", "object_highlight"):
         require(data["accepted"] is True)
         return {"accepted":True}
     if name.startswith("game_"):

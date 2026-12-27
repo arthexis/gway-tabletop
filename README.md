@@ -268,8 +268,8 @@ operator. A local caller can otherwise invoke every declared tool.
 | GWay scope | Federated names (prefix each with `tabletop__`) |
 | --- | --- |
 | gway:read | table_status, table_inventory, notebook_read, status, deck_list, snapshot, deck_inspect, events, game_state |
-| gway:execute for private reads | editor_probe, save_verify, reload_preview, hand_inspect, deck_order, diagnostics, poker_state, game_hand |
-| gway:execute for mutations | save_prepare, reload_request, chat_announce, notebook_write, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange, game_play |
+| gway:execute for private reads | object_inspect, editor_probe, save_verify, reload_preview, hand_inspect, deck_order, diagnostics, poker_state, game_hand |
+| gway:execute for mutations | object_highlight, save_prepare, reload_request, chat_announce, notebook_write, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_exchange, game_play |
 
 The read projection drops order even if local order inspection is enabled.
 A snapshot includes visible loose card faces, table handles, counts and
@@ -278,7 +278,7 @@ Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 30 local
+From the checkout, run the following in PowerShell. It lists all 32 local
 names without contacting a game or registering anything.
 
 ```powershell
