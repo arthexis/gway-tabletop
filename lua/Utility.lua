@@ -22,8 +22,8 @@ end
 local function page()
     local found
     for _,tab in pairs(Notes.getNotebookTabs()) do
-        if tab.title==title then
-            if found or tab.color~="Grey" or not owned or tab.index~=owned.index
+        if tab.color=="Grey" and tab.title==title then
+            if found or not owned or tab.index~=owned.index
                 or tab.body~=owned.body then return nil,"forbidden" end
             found=tab
         end
@@ -32,12 +32,19 @@ local function page()
     return found
 end
 local function inventory()
+    local held={}
+    for _,color in ipairs(Player.getAvailableColors()) do
+        local p=Player[color]
+        for i=1,p.getHandCount() do
+            for _,obj in ipairs(p.getHandObjects(i)) do held[obj]=true end
+        end
+    end
     local counts={cards=0,decks=0,zones=0,pieces=0}
     for _,o in ipairs(getObjectsWithTag("GWayPublic")) do
         -- Only opt-in objects on the open table. Never traverse a container.
         if o.type=="Scripting" then counts.zones=counts.zones+1
         elseif (o.type=="Card" or o.type=="Deck" or o.type=="Figurine")
-            and o.resting and not o.held_by_color and not o.is_face_down
+            and not held[o] and o.resting and not o.held_by_color and o.is_face_down==false
             and next(o.getZones())==nil and o.use_hands==false then
             local key=({Card="cards",Deck="decks",Figurine="pieces"})[o.type]
             counts[key]=counts[key]+1

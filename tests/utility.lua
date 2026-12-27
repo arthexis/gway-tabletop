@@ -7,11 +7,14 @@ Notes={
     addNotebookTab=function(t) t.index=#tabs table.insert(tabs,t) return t.index end,
     editNotebookTab=function(t) tabs[t.index+1].body=t.body end
 }
+local inHand={type="Card",resting=true,use_hands=false,is_face_down=false,getZones=function() return {} end}
+Player={getAvailableColors=function() return {"Blue"} end,
+    Blue={getHandCount=function() return 1 end,getHandObjects=function() return {inHand} end}}
 function getObjectsWithTag(tag)
     assert(tag=="GWayPublic")
-    return {{type="Card",is_face_down=true,resting=true},
-        {type="Scripting"},{type="Deck",resting=true,use_hands=false,getZones=function() return {} end},
-        {type="Figurine",resting=true,use_hands=false,getZones=function() return {{type="Hidden"}} end}}
+    return {inHand,{type="Card",is_face_down=true,resting=true},
+        {type="Scripting"},{type="Deck",resting=true,use_hands=false,is_face_down=false,getZones=function() return {} end},
+        {type="Figurine",resting=true,use_hands=false,is_face_down=false,getZones=function() return {{type="Hidden"}} end}}
 end
 dofile("lua/Utility.lua")
 onLoad()
@@ -27,7 +30,7 @@ assert(call("notebook_read","1").error=="disabled")
 onChat("!table on",{host=true})
 local counts=call("table_inventory","2").result
 assert(counts.cards==0 and counts.zones==1 and counts.decks==1 and counts.pieces==0)
-tabs[1]={title="Private",color="Blue",body="SECRET",index=0}
+tabs[1]={title="GWay Rules",color="Blue",body="SECRET",index=0}
 local before=call("notebook_read","3")
 assert(not before.result.exists and before.result.body=="")
 local rev=before.revision

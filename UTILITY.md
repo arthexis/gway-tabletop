@@ -1,0 +1,40 @@
+# Tabletop capability audit
+
+The source provider advertises **25** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
+
+## Independent utility table
+
+Only on a **new blank offline test table**, install [Utility.lua](lua/Utility.lua) as Global. Never replace a game Global. No automatic integration with Poker, Tomo or Masters. The adapter starts disabled. A host typing `!table on` grants all four utility operations below to the local provider, including **public** announcements and page writes. `!table off`, reload, a seat change or a disconnect revokes the grant and invalidates receipts. Do not enable on an untrusted machine. No remote activation.
+
+Run `py -3 tabletop_mcp.py` as a newline JSON-RPC provider. Example read-only request after MCP initialization
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"table_status","arguments":{}}}
+```
+
+Every successful utility reply carries request_id, revision and result. Reads take no arguments. Writes require text, revision and a fresh 32-character lowercase hexadecimal request_id. Use the last utility revision, never a revision from a different adapter. Text is one printable line up to 240 UTF-8 bytes with no angle or square brackets.
+
+| Name | Result and boundary |
+|---|---|
+| table_status | enabled boolean. A response proves the utility handler ran. A timeout is inconclusive. |
+| table_inventory | cards, decks, pieces and zones counts for objects explicitly tagged GWayPublic. Zones are Scripting zones only. Card, Deck and Figurine require resting, face up, hands disabled, no hand membership, no zones and no holder. Missing visibility evidence excludes an object. No contents, names, positions or IDs. Tag only intentionally public objects. |
+| notebook_read | exists and body for the managed Grey GWay Rules page only. No other pages or titles returned. |
+| notebook_write | accepted after creation or replacement and a read-back check. Must own the unchanged public page in this session. A previous session's page, duplicate, moved index or human edit blocks the operation. No deletion, adoption or color change. |
+| chat_announce | accepted after printToAll with a fixed GWay prefix. No impersonation, private destination, slash command or chat history. Acceptance cannot prove client delivery. |
+
+The utility revision tracks write attempts, not object changes. Retry uncertain writes only with identical arguments and ID in the same session. After 128 attempts new writes stop. Do not re-enable to retry. A new session loses tab ownership and prior receipts. No automatic save. A timeout can mean outcome_unknown. A failed read-back may already have changed the page. Inspect locally before further action.
+
+## Coverage and acceptance
+
+| Surface | Implemented contract | Gaps |
+|---|---|---|
+| Transport | status uses editor 2 → Lua → 4, with request correlation. Local CLI, MCP stdio and offline federation contract tests. | No deployment implied. No general process control. |
+| Utility | Five operations above. Lua doubles, provider validation and pinned federation tests. | No live UI acceptance. Identity-bound recipients, page permissions and persistence [#30](https://github.com/arthexis/gway-tabletop/issues/30). |
+| Poker Global | snapshot, deck_list, deck_inspect, events, diagnostics, hand_inspect, deck_order, deck_shuffle, deck_cut, deck_draw, deck_deal, card_move, card_flip, deck_collect, poker_state, poker_exchange. Private access depends on local view and phase. | No generic ownership, focus or selection. A local face check does not verify remote play. |
+| Custom Global | game_state, game_hand and game_play. Logical zones, rounds and assigned Blue actions only. | Masters fixture semantics only. The separate #26 gallery does not implement game actions or MCP focus. |
+| Tomo | Local gestures, Notebook, turns of cards, groups, pawns, marks and save callbacks in its own Global. | No external handler. No remote unlocked catalog, Pase or Suerte executor. See [#19](https://github.com/arthexis/gway-tabletop/issues/19) and [#31](https://github.com/arthexis/gway-tabletop/issues/31). |
+| Persistence and recovery | Local update-global checks a selected save. Prior human testing verified an updater reload. | No MCP save, load, engine restart or navigation. [#29](https://github.com/arthexis/gway-tabletop/issues/29) tracks fresh-copy verification and recovery. |
+
+The [editor protocol](https://api.tabletopsimulator.com/externaleditorapi/) offers script retrieval (0) independently of a custom Lua handler. Save & Play (1) replaces scripts and reloads the last save, losing unsaved changes. Game Saved (6) is a notification from TTS. Neither supplies a save-to-new-slot request. Arbitrary execution (3) is excluded. Rewind checkpoints, object reload and onSave serialization are not a new disk save. No documented general engine start/stop was found. Without an editor even editor-side recovery is unavailable.
+
+Native references include [Notes](https://api.tabletopsimulator.com/notes/), [Notebook audiences](https://kb.tabletopsimulator.com/player-guides/notebook/), [base functions](https://api.tabletopsimulator.com/base/) and [events](https://api.tabletopsimulator.com/events/). Validate real tab indices, tag and hand visibility, duplicate receipts, seat revocation and chat rendering in a disposable table only when explicitly authorized.
