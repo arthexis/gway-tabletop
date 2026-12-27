@@ -23,10 +23,14 @@ class Integration(unittest.TestCase):
         import install_provider
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
             rev = install_provider.git("rev-parse", "HEAD").decode().strip()
-            raw = install_provider.prepare(rev, True)
-            self.assertEqual(set(raw), MANIFEST_FIELDS_V1)
-            raw["argv"] = tuple(raw["argv"])
-            reg = SourceRegistration(**raw, enabled=True, run_as=pwd.getpwuid(os.geteuid()).pw_name)
+            root = Path(tmp)/"GWay Remote"
+            root.mkdir(mode=0o700)
+            meta = install_provider.prepare(rev, True)
+            python = str(Path(sys.executable).resolve())
+            # POSIX registry fixture only. Windows Remote owns the sidecar loader.
+            reg = SourceRegistration(source_id="tabletop", revision=meta["revision"],
+                                     executable=python, argv=(python,"-I","-S",str(root/"tabletop.pyz")),
+                                     enabled=True, run_as=pwd.getpwuid(os.geteuid()).pw_name)
             tools = list_source_tools(reg)
             scopes = classify_source_catalog(reg, tools)
             self.assertIn("status", {t["name"] for t in scopes["read"]})

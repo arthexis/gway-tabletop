@@ -36,18 +36,20 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
             run("--revision", "0"*40, "--install", ok=False)
             preview = run()
             self.assertEqual(list(home.iterdir()), [])
+            run("--install", ok=False)
+            root = home/"GWay Remote"
+            root.mkdir(mode=0o700)
             manifest = run("--install")
             self.assertEqual(manifest, preview)
-            self.assertEqual(set(manifest), {"revision","source_id","executable","argv"})
-            self.assertEqual(manifest["source_id"], "tabletop")
+            self.assertEqual(set(manifest), {"revision","sha256"})
             self.assertEqual(manifest["revision"], rev)
-            argv = manifest["argv"]
-            self.assertEqual(argv[:3], [str(Path(sys.executable).resolve()), "-I", "-S"])
-            app = Path(argv[3])
-            self.assertTrue(app.is_relative_to(home))
+            app = root/"tabletop.pyz"
+            import hashlib
+            self.assertEqual(manifest["sha256"],hashlib.sha256(app.read_bytes()).hexdigest())
+            argv = [sys.executable, "-I", "-S", str(app)]
             with zipfile.ZipFile(app) as archive:
                 self.assertEqual(set(archive.namelist()), {"__main__.py","bridge.py","tabletop_mcp.py"})
-            candidate = app.with_name("candidate.json")
+            candidate = app.with_name("tabletop.json")
             self.assertEqual(json.loads(candidate.read_bytes()), manifest)
             stamp = app.stat().st_mtime_ns
             self.assertEqual(run("--install"), manifest)
@@ -114,3 +116,14 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
             run("--install",ok=False)
             self.assertEqual(candidate.read_bytes(),b"conflict")
             self.assertEqual(app.stat().st_mtime_ns,stamp)
+            run("--uninstall",ok=False)
+            self.assertTrue(app.exists())
+            candidate.unlink()
+            self.assertEqual(run("--install"), manifest)  # resume after interrupted publish
+            other = root/"unrelated"
+            other.write_bytes(b"keep")
+            for _ in range(2):
+                run("--uninstall")
+                self.assertFalse(candidate.exists() or app.exists())
+            self.assertEqual(other.read_bytes(),b"keep")
+            self.assertEqual(run("--install"), manifest)
