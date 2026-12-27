@@ -22,6 +22,7 @@ FIELDS = {
 }
 WRITES = {"save_prepare", "reload_request"}
 DURATION = 240
+RELOAD_WAIT = 30
 UTILITY_REV = "04a05be8b68489c2953cc7dddb69cda8cac73638"
 
 
@@ -142,7 +143,7 @@ def operation(name, args):
         if read(path) != args["request_id"]:
             return {"error":"request_conflict"}
         return {"request_id":args["request_id"],"result":{"requested":True,"check":"save_verify"}}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return {"error":"ticket_unavailable"}
 
 
@@ -181,8 +182,36 @@ def verify(path, title, baseline):
     editor.require(first == editor.saved(path) and first[0]==title,
                    "Wrong title or unstable copy.")
     expected = first[2]
-    editor.require(expected == baseline, "Save and editor scripts/XML differ.")
+    if expected != baseline:
+        # TTS can omit one terminal LF and inert Global comments in its editor projection.
+        script, ui = expected["-1"]
+        live, xml = baseline["-1"]
+        compatible = ((script == live or (script == live+"\n" and reviewed(script)))
+                      and (ui == xml or (not xml and editor.inert_ui(ui))))
+        editor.require(compatible and {**baseline,"-1":(script,ui)} == expected,
+                       "Save and editor scripts/XML differ.")
     return first
+
+
+def eligible_copy(path, latest):
+    script, ui = latest[2]["-1"]
+    if len(latest[2]) != 1 or not editor.inert_ui(ui) or not reviewed(script):
+        return False
+    raw = path.read_bytes()
+    editor.require(editor.digest(raw)==latest[1], "Copy changed.")
+    data = editor.decode(raw)
+    # ObjectStates alone misses nested decks, alternate states and containers.
+    stack = [v for k,v in data.items() if k not in ("LuaScript","XmlUI")]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, dict):
+            for key, value in item.items():
+                if key.casefold() in ("luascript","xmlui") and value:
+                    return False
+                stack.append(value)
+    return True
 
 
 def host(path, allow_reload, announce=print, confirm=input):
@@ -215,8 +244,7 @@ def host(path, allow_reload, announce=print, confirm=input):
             latest = verify(path,title,baseline)
             editor.require(editor.states(editor.exchange(server))==baseline and
                            time.monotonic()<deadline, "Changed editor or expired.")
-            eligible = (allow_reload and set(baseline)=={"-1"}
-                        and not baseline["-1"][1] and reviewed(baseline["-1"][0]))
+            eligible = allow_reload and eligible_copy(path, latest)
             if allow_reload and not eligible:
                 record(d/"blocked",True)
             record(d/"verified",secrets.token_hex(16))
@@ -233,7 +261,8 @@ def host(path, allow_reload, announce=print, confirm=input):
             check_session()
             raw = path.read_bytes()
             editor.require(editor.digest(raw)==latest[1], "Copy changed.")
-            with (d/"backup.json").open("xb") as backup:
+            fd = os.open(d/"backup.json", os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "wb") as backup:
                 backup.write(raw)
                 backup.flush()
                 os.fsync(backup.fileno())
@@ -246,7 +275,7 @@ def host(path, allow_reload, announce=print, confirm=input):
             # No script replacement. TTS reloads the current save, not a path.
             with socket.create_connection((bridge.HOST,bridge.GAME_PORT),timeout=2) as client:
                 client.sendall(b'{"messageID":1,"scriptStates":[]}')
-            callback = editor.receive(server,30)
+            callback = editor.receive(server,RELOAD_WAIT)
             editor.require(callback["messageID"]==1 and editor.states(callback.get("scriptStates"))==baseline
                            and editor.states(editor.exchange(server))==baseline, "Reload uncertain.")
             editor.quiet(server,.5)

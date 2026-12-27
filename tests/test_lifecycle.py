@@ -23,7 +23,8 @@ class Fixture(socketserver.BaseRequestHandler):
         packet = json.loads(self.request.makefile("rb").read())
         self.server.packets.append(packet)
         if packet["messageID"]==1 and self.server.error:
-            notify(dict(messageID=3,error="PRIVATE"))
+            if self.server.error != "drop":
+                notify(dict(messageID=3,error="PRIVATE"))
         else:
             notify(dict(messageID=1,scriptStates=STATES))
 
@@ -155,3 +156,37 @@ class Lifecycle(unittest.TestCase):
             lc.host(self.slot,True,wrong,self.confirm)
         self.assertEqual(self.rpc("save_verify")["result"]["state"],"mismatch")
         self.assertEqual(self.writes(),[])
+
+    def test_missing_callback(self):
+        self.server.error = "drop"
+        with patch.object(lc,"RELOAD_WAIT",.2), self.assertRaisesRegex(editor.Stop,"Outcome unknown"):
+            self.run_host()
+        self.assertEqual(self.rpc("save_verify")["result"]["state"],"outcome_unknown")
+        self.assertEqual(len(self.writes()),1)
+        self.assertFalse(self.rpc("reload_preview",copy_id=self.copy)["result"]["eligible"])
+
+    def test_nested_object_and_exact_global(self):
+        data = dict(SaveName="Copy",LuaScript=SCRIPT, XmlUI="<!-- inert -->",
+                    ObjectStates=[{"ContainedObjects":[{"LuaScript":"PRIVATE"}]}])
+        self.slot.write_text(json.dumps(data))
+        baseline = editor.states(STATES)
+        latest = lc.verify(self.slot,"Copy",baseline)
+        self.assertFalse(lc.eligible_copy(self.slot,latest))
+        data["ObjectStates"] = []
+        self.slot.write_text(json.dumps(data))
+        self.assertTrue(lc.eligible_copy(self.slot,lc.verify(self.slot,"Copy",baseline)))
+        data["XmlUI"]="<Panel/>"
+        self.slot.write_text(json.dumps(data))
+        with self.assertRaises(editor.Stop):
+            lc.verify(self.slot,"Copy",baseline)
+
+    def test_expired_and_unknown(self):
+        self.ticket = "d"*32
+        self.assertEqual(self.rpc("save_prepare",request_id="a"*32)["error"],"ticket_unavailable")
+        self.root.mkdir(mode=0o700)
+        d = self.root/self.ticket
+        d.mkdir(mode=0o700)
+        lc.record(d/"owner",dict(created=0,reload=True))
+        self.assertEqual(self.rpc("save_prepare",request_id="a"*32)["error"],"expired")
+        self.assertFalse((d/"save_prepare").exists())
+        self.assertEqual(self.server.packets,[])
