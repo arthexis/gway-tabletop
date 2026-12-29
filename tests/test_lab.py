@@ -50,3 +50,45 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out["result"], dict(count=1, cards=["AS"]))
         self.call.return_value = dict(error="forbidden", cards=["AS"])
         self.assertNotIn("AS", str(await mcp.invoke("hand_inspect", dict(player="Blue"))))
+
+    async def test_confirmed_action_catalog(self):
+        for op in ("move", "rotate", "deposit", "extract", "play", "focus", "notify", "cruzar"):
+            adapter = "tomo_v1" if op == "cruzar" else "lab_v2"
+            view = dict(adapter=adapter, operation=op, selected=1, occupied=0, completed=3,
+                        capacity=16 if op == "deposit" else 0, members=dict(Card=0, Deck=0, Figurine=0),
+                        bound=True, audience="public", owner="private", actions=["private"])
+            self.call.return_value = dict(revision=REV, result=view)
+            out = (await mcp.invoke("table_plan", {}))["result"]
+            self.assertEqual(out["actions"], [op])
+            self.assertEqual(out["reveals_card"], op == "play")
+            if adapter == "lab_v2":
+                self.assertEqual(out["completed"], 3)
+            self.assertNotIn("private", str(out))
+            view["adapter"] = "lab_v2" if op == "cruzar" else "tomo_v1"
+            self.assertEqual((await mcp.invoke("table_plan", {}))["error"], "provider_unavailable")
+            self.call.return_value = dict(revision=REV[:-1]+"2", result=dict(verified=True))
+            self.assertTrue((await mcp.invoke("table_commit", ARGS))["result"]["verified"])
+
+    async def test_existing_actions(self):
+        self.call.return_value = dict(revision=REV, result=dict(decks={"abcdef": 52}))
+        self.assertEqual((await mcp.invoke("deck_list", {}))["result"]["decks"], {"abcdef": 52})
+        cases = {"deck_shuffle": dict(deck="abcdef"), "deck_cut": dict(deck="abcdef", count=5),
+                 "deck_draw": dict(deck="abcdef", x=1, z=0), "card_move": dict(card="abcdef", x=1, z=0),
+                 "card_flip": dict(card="abcdef"), "deck_collect": {}}
+        self.call.return_value = dict(revision=REV[:-1]+"2", result=dict(active=52, verified=True))
+        for name, args in cases.items():
+            out = await mcp.invoke(name, ARGS | args)
+            self.assertTrue(out["result"]["verified"])
+        player = dict(hand=1, gold=2, wounds=0, field={}, cards=["private"])
+        self.call.return_value = dict(revision=REV, result=dict(
+            game="masters", phase="turn", turn="Blue", round=1, codex=106, burial=0,
+            White=player, Blue=player))
+        state = (await mcp.invoke("game_state", {}))["result"]
+        self.assertNotIn("private", str(state))
+        self.call.return_value = dict(revision=REV, result=dict(
+            cards=[dict(id="ARI1", power=3, effect=0)], wounds=[], White="private"))
+        hand = (await mcp.invoke("game_hand", {}))["result"]
+        self.assertEqual(hand["cards"][0]["id"], "ARI1")
+        self.assertNotIn("private", str(hand))
+        self.call.return_value = dict(revision=REV[:-1]+"2", result=dict(accepted=True))
+        self.assertTrue((await mcp.invoke("game_play", ARGS | dict(command="end")))["result"]["accepted"])
