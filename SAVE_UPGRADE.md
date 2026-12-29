@@ -2,6 +2,27 @@
 
 Use a trusted full Git checkout and Python 3.11+. The local CLI reads a **saved JSON snapshot**. It never connects to TTS or Steam. You can leave TTS running. Pause play, finish any active poker hand, save the current position manually and wait for the write to finish. Use an ordinary local folder with hard links and no competing editor or sync client. Keep the source and all backups private.
 
+## Existing games with active state or custom scripts
+
+Use **--keep-script** for a checkpoint or art-only revision of a trusted save. The default script migration restrictions still apply without this option. This mode works without Git history. It accepts the supported named JSON structure, including active hands, groups, nested decks and custom Lua. It never evaluates Lua or replaces serialized state. Untrusted saves can still run code when opened in TTS. Only load your own trusted copies.
+
+```powershell
+$src = Read-Host 'Original local JSON save'
+$dst = Read-Host 'New unused JSON slot'
+$job = @('--save', $src, '--output', $dst, '--keep-script')
+# Optional before preview: $job += @('--assets', 'C:\local-art\revision.json')
+$preview = py -3 save_upgrade.py @job | ConvertFrom-Json
+$preview
+# After reviewing the plan
+py -3 save_upgrade.py @job --apply $preview.plan
+py -3 save_upgrade.py @job --check
+py -3 save_upgrade.py --save $src --output $dst --compare
+```
+
+A checkpoint is byte-identical. Art-only changes use the image manifest below. The existing rollback command can recover either type of backup into a new slot. Restoring a JSON snapshot cannot recreate unsaved changes or replace missing external files. Loading an active save still depends on the original game's own save/load logic.
+
+**--compare** reads two JSON files without writing. It reports only fixed categories of differences, never arbitrary keys, paths, card faces or GUIDs. For an art change expect only deck_definitions or image_definitions. For a Global-only upgrade expect scripts. A category change exits 2, including expected changes. Use --check for exact verification against a plan. A formatting-only difference is equivalent with byte_identical=false. Array order matters. Compare the verified candidate with a separate save after loading to detect any unexpected onLoad changes. Stop and inspect if poses, hands, turns, scripts, containers or other fields drift.
+
 ## Preview a reviewed change
 
 From the repository root in PowerShell, choose an existing local copy and a fresh slot in the same TTS Saves folder. Do not reuse an autosave, Workshop file or active slot.
@@ -17,7 +38,7 @@ $preview
 
 Check mode, changes and both Global hashes. A new repository commit only changes a table if it changes a reviewed release pin in [tabletop.py](tabletop.py). The script digest uses LF. The optional source_commit is a matching local Git revision, never proof of when or where a save was created. It can be null for limited history. The target commit and its exact script digest are verified from local Git before writing. Unknown custom scripts, missing target blobs, malformed JSON, duplicate keys or object GUIDs, and incompatible state stop the operation.
 
-Supported now: same-mode poker setup and simple Tomo v1 saves without active groups, piles, revealed anchors, player decks or a populated Pozo. Existing active Tomo structures need a separate semantic migration. Utility, Lab, custom Masters, halo builds and arbitrary Lua are outside this release manifest. Use their original save unchanged. The optional #25 reconciliation is independent.
+For script replacement the supported scope is same-mode poker setup and simple Tomo v1 saves without active groups, piles, revealed anchors, player decks or a populated Pozo. Existing active Tomo structures need a separate semantic migration. Utility, Lab, custom Masters, halo builds and arbitrary Lua are outside this release manifest. Use their original save unchanged. The optional #25 reconciliation is independent.
 
 ## Create and reconcile
 

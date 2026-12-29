@@ -176,3 +176,62 @@ class Upgrade(unittest.TestCase):
             self.run_copy(apply=token)
         self.assertFalse(self.dest.exists())
         self.assertEqual(next(self.root.rglob("*.bak")).read_bytes(), self.raw)
+
+    def test_active_custom_checkpoint_and_rollback(self):
+        data = json.loads(self.raw)
+        data["LuaScript"] = "-- private custom script"
+        data["LuaScriptState"] = '{"groups":[{"id":"private"}],"serial":7,"turn":"Blue"}'
+        raw = json.dumps(data, indent=3).encode()
+        self.source.write_bytes(raw)
+        with self.assertRaises(app.Stop):
+            self.run_copy()
+        view = self.run_copy(keep_script=True)
+        self.assertFalse(view["global_changed"])
+        self.run_copy(keep_script=True, apply=view["plan"])
+        self.assertEqual(self.dest.read_bytes(), raw)
+        self.assertTrue(self.run_copy(compare=True)["byte_identical"])
+        undo = self.root / "restored.json"
+        back = app.run(None, undo, rollback=view["backup_id"])
+        app.run(None, undo, rollback=view["backup_id"], apply=back["plan"])
+        self.assertEqual(undo.read_bytes(), raw)
+        app.pinned.assert_not_called()
+        app.matching_commit.assert_not_called()
+
+    def test_keep_script_changes_only_image_tokens(self):
+        raw = self.raw.replace(b'"setup"', b'"playing"')
+        self.source.write_bytes(raw)
+        png, spec = self.root/"edition.png", self.root/"art.json"
+        Image.new("RGB", (32, 16)).save(png)
+        spec.write_text(json.dumps([dict(old="file:///old.png", file=png.name,
+                                         sha256=app.digest(png.read_bytes()))]))
+        args = dict(keep_script=True, assets=spec)
+        preview = self.run_copy(**args)
+        self.run_copy(**args, apply=preview["plan"])
+        self.assertEqual(self.run_copy(**args, check=True)["status"], "verified")
+        self.assertEqual(self.dest.read_bytes(),
+                         raw.replace(b"file:///old.png", png.resolve().as_uri().encode(), 3))
+        self.assertEqual(self.run_copy(compare=True)["changed"], ["deck_definitions", "image_definitions"])
+        self.assertEqual(self.source.read_bytes(), raw)
+        with self.assertRaises(app.Stop):
+            self.run_copy(assets=spec)
+
+    def test_detect_drift_without_values_or_private_keys(self):
+        data = json.loads(self.raw)
+        data["Hands"]["Enable"] = 1  # true and 1 are different JSON values
+        data["Turns"]["TurnColor"] = "White"
+        data["ObjectStates"][0]["DeckIDs"].reverse()
+        data["ObjectStates"][0]["Transform"]["posX"] = 100
+        data["ObjectStates"][0]["ContainedObjects"][1]["LuaScriptState"] = "private"
+        data["PRIVATE_SYNTHETIC_MARKER"] = "abc002"
+        self.dest.write_text(json.dumps(data))
+        result = self.run_copy(compare=True)
+        self.assertEqual(result, dict(status="different", byte_identical=False,
+                                      changed=["decks", "hands", "other", "poses", "script_state", "turns"]))
+        self.dest.write_bytes(self.raw + b" ")
+        self.assertEqual(self.run_copy(compare=True),
+                         dict(status="equivalent", byte_identical=False, changed=[]))
+        with self.assertRaises(app.Stop):
+            self.run_copy(compare=True, keep_script=True)
+        with self.assertRaises(app.Stop):
+            self.run_copy(compare=True, assets=self.dest)
+        self.assertFalse(list(self.root.rglob("*.bak")))

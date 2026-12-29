@@ -8,6 +8,8 @@ P1 candidate 53/72 implemented (74%), 53/72 with simulated provider assertions (
 
 After #37 and #38 on main 508c6f4, the [offline copy updater](SAVE_UPGRADE.md) adds migration and rollback checks to the A4–A7 recovery workflow. This is a local file operation outside MCP. Keep 53/72 implemented and simulated, 0/72 physically credited. The [saved-table fixture](tests/saved_table.json) and [migration tests](tests/test_save_upgrade.py) exercise persistence independently of editor replies.
 
+P2 local checkpoints, art-only revisions and redacted save comparisons strengthen recovery without adding a new MCP operation. See [active-state updates](SAVE_UPGRADE.md#existing-games-with-active-state-or-custom-scripts). No additional physical acceptance is claimed.
+
 Physical gate | Status | Evidence required
 ---|---|---
 Public Lab | Pending | Two ordinary seats, no hand use, observed action and rejection, independently recorded effect and receipt
