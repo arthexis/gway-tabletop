@@ -3,7 +3,8 @@
 local rule=labRuleAdapter -- supplied only by the optional Tomo bundle
 local protocol="gway-tabletop/1"
 local plan, receipt, focus
--- Lab v2. Input is always a locally chosen operation, never remote Lua.
+local owned,nextPing={},0
+-- Save schema v2. Input is always a locally chosen operation, never remote Lua.
 local completed,interrupted=0,false
 local function clearUI()
     focus=nil
@@ -25,6 +26,7 @@ local function restore(raw)
 end
 
 local function revoke()
+    owned={}
     plan=nil
     receipt=nil
     clearUI()
@@ -79,7 +81,8 @@ local function scene()
         elseif o.type=="Hand" then
             for _,x in ipairs(o.getObjects(true)) do held[x]=held[x] or "unknown" end
         else
-            assert(o.type=="Card" or o.type=="Deck" or o.type=="Figurine")
+            assert(o.type=="Card" or o.type=="Deck" or o.type=="Figurine"
+                or o.type=="Dice" or o.type=="Counter" or o.type=="Clock" or o.type=="Block")
             objects[o]=true
         end
     end
@@ -92,14 +95,17 @@ local function scene()
         end
     end
     assert(n<=16)
-    local function public(o)
+    local function public(o,locked)
         assert(objects[o] and not held[o] and o.use_hands==false and o.hasTag("GWayPublic"))
-        assert(o.is_face_down==false and o.resting and not o.held_by_color and not o.spawning)
-        assert(o.interactable==true and o.getLock()==false)
+        assert((o.is_face_down==false or o.type=="Dice") and o.resting and not o.held_by_color and not o.spawning)
+        assert(o.interactable==true and o.getLock()==(locked or false))
         local zones=o.getZones()
         assert((members[o] and #zones==1 and zones[1]==zone) or (not members[o] and #zones==0))
     end
-    for o in pairs(members) do public(o) end
+    for o in pairs(members) do
+        assert(o.type=="Card" or o.type=="Deck" or o.type=="Figurine")
+        public(o)
+    end
     return {zone=zone,n=n,members=members,public=public,objects=objects,held=held}
 end
 local function identity(o)
@@ -123,7 +129,7 @@ local function within(a,b)
 end
 local function clearDestination(s,o,target)
     assert(math.abs(target.x)<=12 and math.abs(target.z)<=8 and target.y>=0 and target.y<=5)
-    local size=o.getBounds().size
+    local size=o and o.getBounds().size or {x=1,y=1,z=1}
     assert(size.x<=4 and size.z<=4 and size.y<=5)
     for other in pairs(s.objects) do
         if other~=o then
@@ -174,25 +180,287 @@ local function gesture(g,s)
     end
     clearDestination(s,a,g.target)
 end
+-- Generic tools share the local plan, consent, expiry and one-shot receipt.
+-- All ownership below is transient. Never adopt a saved object by tag alone.
+local globalOps={spawn=true,handup=true,handdown=true,nextturn=true,note=true,erase=true}
+local pieceOps={lock=true,unlock=true,roll=true,ping=true,camera=true,mark=true,guard=true,
+    remove=true,increment=true,decrement=true,score=true,start=true,pause=true,resume=true}
+
+local function tabFor(color)
+    local found
+    for _,tab in pairs(Notes.getNotebookTabs()) do
+        if tab.title=="GWay Lab" and tab.color==color then
+            assert(not found)
+            found=tab
+        end
+    end
+    return found
+end
+local function ownedTab(g)
+    local tab=tabFor(g.color)
+    local old=owned.note
+    if tab or old then
+        assert(tab and old and old.owner==g.owner and old.color==g.color
+            and tab.index==old.index and tab.body==old.body)
+    end
+    return tab
+end
+local function handKey(h)
+    local p,r,s=h.position,h.rotation,h.scale
+    return table.concat({p.x,p.y,p.z,r.x,r.y,r.z,s.x,s.y,s.z},"/")
+end
+local function emptyHand(p)
+    assert(p.getHandCount()==1 and #p.getHandObjects(1)==0)
+    local h=p.getHandTransform(1)
+    assert(h.position.y>=0 and h.position.y<=8)
+    return h
+end
+local function counter(o)
+    assert(o.type=="Counter")
+    local n=o.Counter.getValue()
+    assert(type(n)=="number" and n%1==0 and n>=0 and n<=999)
+    return n
+end
+local function permitted(g,s,p)
+    local op,o=g.op,g.objects[1]
+    assert(not s.zone and #g.objects==(globalOps[op] and 0 or 1))
+    local key=""
+    if op=="handup" or op=="handdown" then
+        assert(not next(s.objects) and not next(s.held))
+        local h=emptyHand(p)
+        key=handKey(h)
+        local pos=h.position
+        if op=="handdown" then
+            assert(owned.hand and owned.hand.owner==g.owner and owned.hand.after==key)
+            g.target=owned.hand.original
+        else
+            assert(not owned.hand and pos.y<=7)
+            g.original={x=pos.x,y=pos.y,z=pos.z}
+            g.target={x=pos.x,y=pos.y+1,z=pos.z}
+        end
+        g.handResult=handKey({position=g.target,rotation=h.rotation,scale=h.scale})
+    elseif op=="nextturn" then
+        assert(Turns.enable and Turns.turn_color==g.color)
+        local color=Turns.getNextTurnColor()
+        assert(color and color~=g.color and color~="Grey" and color~="Black")
+        local who=Player[color]
+        assert(who and who.seated and type(who.steam_id)=="string" and who.steam_id:match("^[1-9]%d+$"))
+        g.nextColor,g.nextOwner=color,who.steam_id
+        key=color.."/"..who.steam_id
+    elseif op=="note" then
+        local tab=ownedTab(g)
+        key=tab and tab.body or "-"
+    elseif op=="spawn" then
+        assert(not owned.block and not next(s.objects) and not next(s.held))
+        g.target={x=0,y=2,z=0}
+        clearDestination(s,nil,g.target)
+    elseif op=="remove" then
+        assert(owned.block and owned.block.owner==g.owner and owned.block.object==o
+            and o.type=="Block" and o.hasTag("GWayTemporary") and pose(o)==owned.block.pose
+            and o.getJSON()==owned.block.data)
+    elseif op=="unlock" then
+        assert(owned.lock and owned.lock.owner==g.owner and owned.lock.object==o
+            and owned.lock.pose==pose(o) and o.getLock())
+    elseif op=="lock" then
+        assert(o.type=="Figurine" and not owned.lock)
+    elseif op=="roll" then
+        assert(o.type=="Dice" and o.getData().Name=="Die_6" and not next(s.held))
+        clearDestination(s,o,o.getPosition())
+        g.before=pose(o)
+    elseif op=="increment" or op=="decrement" or op=="score" then
+        local n=counter(o)
+        g.value=n+(op=="increment" and 1 or op=="decrement" and -1 or 0)
+        assert(g.value>=0 and g.value<=999)
+        key=tostring(n)
+        g.view.value=n
+    elseif op=="start" or op=="pause" or op=="resume" then
+        assert(o.type=="Clock")
+        if op=="start" then
+            assert(not owned.clock and o.Clock.getValue()==0 and o.hasTag("GWayStopwatch"))
+        else
+            assert(owned.clock and owned.clock.object==o and owned.clock.owner==g.owner
+                and o.Clock.paused==(op=="resume"))
+        end
+    elseif op=="mark" then
+        assert(not owned.line and #Global.getVectorLines()==0)
+    elseif op=="erase" then
+        assert(owned.line and owned.line.owner==g.owner
+            and JSON.encode(Global.getVectorLines())==owned.line.snapshot)
+    elseif op=="ping" then
+        assert(Time.time>=nextPing)
+    elseif op=="guard" then
+        assert(o.type=="Figurine")
+    else assert(op=="camera") end
+    g.key=g.key.."|"..key
+end
+
+if not rule then
+    function onPlayerAction(_,action,targets)
+        local guard=owned.guard
+        if not guard or (action~=Player.Action.Delete and action~=Player.Action.Cut) then return end
+        local ok,valid=pcall(function()
+            if Time.time>=guard.untilTime or not same(guard) then return false end
+            scene().public(guard.object)
+            return pose(guard.object)==guard.pose
+        end)
+        if not ok or not valid then owned.guard=nil return end
+        for _,target in ipairs(targets) do
+            if target==guard.object then return false end
+        end
+    end
+end
+
+local function executeTool(g)
+    local op,o,p=g.op,g.objects[1],Player[g.color]
+    if op=="nextturn" then
+        Turns.turn_color=g.nextColor
+        return function()
+            local who=Player[g.nextColor]
+            assert(Turns.enable and Turns.turn_color==g.nextColor and who.seated and who.steam_id==g.nextOwner)
+            return "turn"
+        end
+    elseif op=="handup" or op=="handdown" then
+        p.setHandTransform({position=g.target},1)
+        return function()
+            assert(handKey(emptyHand(p))==g.handResult and not next(scene().objects))
+            if op=="handup" then
+                owned.hand={original=g.original,after=g.handResult,owner=g.owner}
+            else owned.hand=nil end
+            return g.handResult
+        end
+    elseif op=="note" then
+        local before=ownedTab(g)
+        local tab={title="GWay Lab",color=g.color,body="Completed actions: "..completed}
+        if before then
+            tab.index=before.index
+            Notes.editNotebookTab(tab)
+        else tab.index=Notes.addNotebookTab(tab) end
+        assert(type(tab.index)=="number" and tab.index>=0)
+        owned.note={index=tab.index,body=tab.body,owner=g.owner,color=g.color}
+        return function() assert(ownedTab(g)) return "note" end
+    elseif op=="mark" or op=="erase" then
+        if op=="erase" then
+            Global.setVectorLines({})
+            owned.line=nil
+            return function() assert(#Global.getVectorLines()==0) return "empty" end
+        end
+        local pos=o.getPosition()
+        local points={{x=pos.x-1,y=0.1,z=pos.z},{x=pos.x+1,y=0.1,z=pos.z}}
+        Global.setVectorLines({{points=points,color={1,0,0},thickness=0.1}})
+        return function()
+            local lines=Global.getVectorLines()
+            assert(#lines==1 and #lines[1].points==2)
+            for i,v in ipairs(lines[1].points) do
+                assert(math.abs(v.x-points[i].x)<0.001 and math.abs(v.z-points[i].z)<0.001)
+            end
+            local snapshot=JSON.encode(lines)
+            owned.line={owner=g.owner,snapshot=snapshot}
+            return snapshot
+        end
+    elseif op=="spawn" then
+        local block=assert(spawnObject({type="BlockSquare",position=g.target,sound=false}))
+        block.use_hands=false
+        block.addTag("GWayPublic")
+        block.addTag("GWayTemporary")
+        return function()
+            scene().public(block)
+            assert(block.type=="Block" and block.hasTag("GWayTemporary") and within(block.getPosition(),g.target))
+            local data=block.getJSON()
+            assert(type(data)=="string" and #data>0 and #data<=65536)
+            owned.block={owner=g.owner,object=block,pose=pose(block),data=data}
+            return identity(block)..pose(block)
+        end
+    elseif op=="remove" then
+        local id=identity(o)
+        owned.block=nil
+        o.destruct()
+        return function()
+            assert(not scene().objects[o] and not getObjectFromGUID(id))
+            return "removed"
+        end
+    elseif op=="lock" or op=="unlock" then
+        local locked=op=="lock"
+        local before=pose(o)
+        o.setLock(locked)
+        return function()
+            scene().public(o,locked)
+            assert(pose(o)==before and o.getLock()==locked)
+            owned.lock=locked and {object=o,owner=g.owner,pose=before} or nil
+            return before
+        end
+    elseif op=="roll" then
+        o.roll()
+        return function()
+            scene().public(o)
+            assert(pose(o)~=g.before)
+            local r=o.getRotation()
+            for _,angle in ipairs({r.x,r.z}) do assert(math.abs((angle+45)%90-45)<3) end
+            local face=o.getRotationValue()
+            assert(type(face)=="number" and face%1==0 and face>=1 and face<=6)
+            g.reading=face
+            return pose(o).."/"..face
+        end
+    elseif op=="increment" or op=="decrement" then
+        o.Counter.setValue(g.value)
+        return function()
+            scene().public(o)
+            assert(counter(o)==g.value)
+            g.reading=g.value
+            return pose(o)
+        end
+    elseif op=="start" or op=="pause" or op=="resume" then
+        if op=="start" then
+            o.Clock.startStopwatch()
+            owned.clock={object=o,owner=g.owner}
+        else o.Clock.pauseStart() end
+        return function()
+            scene().public(o)
+            local seconds=o.Clock.getValue()
+            assert(o.Clock.paused==(op=="pause") and seconds>=0 and seconds<86400)
+            g.reading=math.floor(seconds)
+            return pose(o)
+        end
+    elseif op=="ping" then
+        nextPing=Time.time+5
+        p.pingTable(o.getPosition())
+    elseif op=="camera" then
+        p.lookAt({position=o.getPosition(),pitch=50,distance=12})
+    elseif op=="score" then
+        UI.setXml('<Panel id="labScore" width="180" height="60" color="#173349"><Text color="White">Score: '..g.value..'</Text></Panel>')
+        Wait.time(function() if receipt and receipt.before==g.rev then clearUI() end end,10)
+    elseif op=="guard" then
+        owned.guard={color=g.color,owner=g.owner,object=o,pose=pose(o),untilTime=Time.time+30}
+    else error("invalid operation") end
+    return function()
+        scene().public(o)
+        if op=="score" then assert(counter(o)==g.value) end
+        return pose(o)
+    end
+end
+
 local function capture(p,op,prior)
     assert(actor(p))
     if rule then return rule.capture(p,op,prior) end
     local s=scene()
     local list=p.getSelectedObjects()
-    assert(#list>=1 and #list<=2)
+    if op=="unlock" and #list==0 and owned.lock then list={owned.lock.object} end
+    if globalOps[op] then assert(#list==0) else assert(#list>=1 and #list<=2) end
     local keys,counts={},{Card=0,Deck=0,Figurine=0}
     for o in pairs(s.members) do counts[o.type]=counts[o.type]+1 end
     for o in pairs(s.members) do table.insert(keys,identity(o)..pose(o)) end
     table.sort(keys)
     local key=(s.zone and identity(s.zone)..pose(s.zone) or "-")..table.concat(keys,",")
     for _,o in ipairs(list) do
-        if op~="play" then s.public(o) end
+        if op~="play" then s.public(o,op=="unlock") end
         key=key.."|"..identity(o)..pose(o)
     end
     local g={op=op,owner=p.steam_id,color=p.color,key=key,objects=list,zone=s.zone,zonePose=s.zone and pose(s.zone),
         view={adapter="lab_v2",completed=completed,operation=op,selected=#list,occupied=s.n,members=counts,
               capacity=s.zone and 16 or 0,audience="public",bound=true}}
-    if op=="join" then
+    if pieceOps[op] or globalOps[op] then
+        g.view.adapter="lab_v3"
+        permitted(g,s,p)
+    elseif op=="join" then
         local a,b=list[1],list[2]
         assert(#list==2 and a~=b and b.type=="Card" and not s.members[a] and not s.members[b])
         g.order=ordered(a)..ordered(b)
@@ -314,6 +582,7 @@ local function perform(g)
 end
 local function run(g)
     if rule then return rule.run(g) end
+    if g.view.adapter=="lab_v3" then return executeTool(g) end
     if g.op~="join" then return perform(g) end
     local a,b=g.objects[1],g.objects[2]
     if a.type=="Card" then group({a,b}) else a.putObject(b) end
@@ -338,7 +607,11 @@ local function begin(g,id,reply)
         if receipt~=r or r.state~="pending" then return end
         if success then interrupted=false completed=math.min(1000000,completed+1) end
         r.state=success and "verified" or "unknown"
-        if success then reply({verified=true},nil,r.after) else reply(nil,"outcome_unknown") end
+        if success then
+            r.result={verified=true}
+            if g.reading then r.result.operation=g.op r.result.value=g.reading end
+            reply(r.result,nil,r.after)
+        else reply(nil,"outcome_unknown") end
     end
     local ok,check=pcall(run,g)
     if not ok then return finish(false) end
@@ -369,7 +642,7 @@ function onExternalMessage(q)
     if a=="table_commit" and receipt then
         if receipt.id==id then
             if receipt.before~=q.revision then return reply(nil,"request_conflict") end
-            if receipt.state=="verified" then return reply({verified=true},nil,receipt.after) end
+            if receipt.state=="verified" then return reply(receipt.result,nil,receipt.after) end
             return reply(nil,"outcome_unknown")
         end
         if receipt.state~="verified" then return reply(nil,"busy") end

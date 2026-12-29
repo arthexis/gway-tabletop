@@ -60,7 +60,10 @@ def digest(data):
 
 
 def pinned(mode):
-    rev, path, expected = TARGETS[mode]
+    return pinned_source(*TARGETS[mode])
+
+
+def pinned_source(rev, path, expected):
     result = subprocess.run(
         ["git", "--no-replace-objects", "cat-file", "blob", f"{rev}:{path}"],
         cwd=ROOT, capture_output=True, timeout=10,

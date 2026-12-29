@@ -92,3 +92,33 @@ class Lab(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private", str(hand))
         self.call.return_value = dict(revision=REV[:-1]+"2", result=dict(accepted=True))
         self.assertTrue((await mcp.invoke("game_play", ARGS | dict(command="end")))["result"]["accepted"])
+
+    async def test_generic_plans_and_receipts(self):
+        empty = {"spawn", "handup", "handdown", "note", "erase", "nextturn"}
+        values = dict(roll=5, increment=11, decrement=9, start=0, pause=4, resume=4)
+        for op in sorted(empty | set(values) | {"lock", "unlock", "ping", "camera",
+                                               "mark", "score", "guard", "remove"}):
+            view = dict(adapter="lab_v3", operation=op, selected=int(op not in empty),
+                        capacity=0, occupied=0, members=dict(Card=0, Deck=0, Figurine=0),
+                        completed=1, value=10, bound=True, audience="public", hand="secret")
+            self.call.return_value = dict(revision=REV, result=view)
+            out = (await mcp.invoke("table_plan", {}))["result"]
+            self.assertEqual(out["actions"], [op])
+            self.assertNotIn("secret", str(out))
+            self.assertEqual("value" in out, op in ("score", "increment", "decrement"))
+            view["adapter"] = "lab_v2"
+            self.assertEqual((await mcp.invoke("table_plan", {}))["error"], "provider_unavailable")
+            expected = dict(verified=True)
+            if op in values:
+                expected.update(operation=op, value=values[op])
+            self.call.return_value = dict(revision=REV[:-1]+"2", result=expected | dict(note="secret"))
+            self.assertEqual((await mcp.invoke("table_commit", ARGS))["result"], expected)
+
+    async def test_bad_generic_receipts_are_uncertain(self):
+        for op, value in (("roll", True), ("roll", 7), ("pause", -1), ("decrement", 999),
+                          ("note", 1), ("private", 1), ("start", "secret")):
+            self.call.return_value = dict(revision=REV[:-1]+"2",
+                                          result=dict(verified=True, operation=op, value=value))
+            out = await mcp.invoke("table_commit", ARGS)
+            self.assertEqual(out["error"], "outcome_unknown")
+            self.assertNotIn("secret", str(out))

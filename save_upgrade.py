@@ -9,7 +9,21 @@ import tempfile
 from decimal import Decimal
 from pathlib import Path
 
-from tabletop import ROOT, SOURCES, TARGETS, Stop, digest, pinned, require, unique
+import tabletop
+from tabletop import ROOT, Stop, digest, require, unique
+
+# Offline only. Never expand the editor or Remote reload allowlist.
+LAB = ("57ac3af7c36ec95edc5ed76690201738168405de", "lua/Lab.lua",
+       "7dddc275e8cae5e44acc90b9dc9362830d3aa9f1db6b3425579290a280f778b2")
+PREVIOUS_LAB = "2603694c9bc440b5668b487b8701f946f93c9a3d1254fb96b55221d0a5eb1d5e"
+TARGETS = {**tabletop.TARGETS, "lab": LAB}
+SOURCES = {**tabletop.SOURCES, PREVIOUS_LAB: "lab", LAB[2]: "lab"}
+
+
+def pinned(mode):
+    return tabletop.pinned_source(*TARGETS[mode])
+
+
 
 LIMIT = 128 * 1024 * 1024
 HASH = re.compile("[0-9a-f]{64}")
@@ -70,9 +84,17 @@ def validate(table, *, keep_script=False):
     if keep_script:
         return "preserved", sha
     mode = SOURCES.get(sha)
-    require(mode in ("poker", "tomo") and mode in TARGETS, "Unknown or customized Global. Preserve the original.")
+    require(mode in ("poker", "tomo", "lab") and mode in TARGETS, "Unknown or customized Global. Preserve the original.")
     state = table.get("LuaScriptState", "")
-    if mode == "poker":
+    if mode == "lab":
+        if state:
+            payload = parse(state)
+            require(type(payload) is dict and set(payload) == {"version", "completed", "interrupted"}
+                    and type(payload["version"]) is int and payload["version"] == 2
+                    and type(payload["completed"]) is int and 0 <= payload["completed"] <= 1000000
+                    and payload["interrupted"] is False,
+                    "Interrupted or unsupported lab. Reconcile locally before migration.")
+    elif mode == "poker":
         require(state in ("", "setup"), "Finish the hand and save a clean setup first.")
     elif state:
         payload = parse(state)
@@ -273,6 +295,8 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None,
     changes = []
     if ("LuaScript",) in patches:
         changes.append("Replace Global Lua with the reviewed same-game version.")
+        if mode == "lab":
+            changes.append("Preserve the lab count. Renew local permissions after loading.")
         if revision == "6291bd227c3b5aabd14b39cc79bf893581935950":
             changes.append("Poker bridge access resets on seat or connection changes.")
     if keep_script:
