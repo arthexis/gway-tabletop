@@ -10,6 +10,8 @@ After #37 and #38 on main 508c6f4, the [offline copy updater](SAVE_UPGRADE.md) a
 
 P2 local checkpoints, art-only revisions and redacted save comparisons strengthen recovery without adding a new MCP operation. See [active-state updates](SAVE_UPGRADE.md#existing-games-with-active-state-or-custom-scripts). No additional physical acceptance is claimed.
 
+The [single-view physical update and rollback](SAVE_UPGRADE.md#physical-round-trip-and-hand-position-drift) is partial evidence outside MCP. Hand coordinates drifted after loading and saving. The ledger remains **67/72 simulated, 0/72 end-to-end MCP**. Neither two-seat gate was exercised.
+
 Physical gate | Status | Evidence required
 ---|---|---
 Public Lab | Pending | Two ordinary seats, no hand use, observed action and rejection, independently recorded effect and receipt

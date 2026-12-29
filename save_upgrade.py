@@ -193,7 +193,58 @@ def publish(path, data, guard):
         staged.unlink(missing_ok=True)
 
 
-def compare_saves(source, output):
+def transform_drift(left, right):
+    """Supplement the strict diff with fixed labels. Never infer equivalence."""
+    flags = set()
+    missing = object()
+
+    def inspect(a, b, scope, position=False):
+        if a is missing and b is missing:
+            return
+        if type(a) is not dict or type(b) is not dict:
+            flags.add(scope + "_unresolved")
+            return
+        for axis in "xyz":
+            key = axis if position else "pos" + axis.upper()
+            x, y = a.get(key, missing), b.get(key, missing)
+            if x is missing and y is missing:
+                continue
+            if type(x) not in (int, Decimal) or type(y) not in (int, Decimal):
+                flags.add(scope + "_unresolved")
+            elif x != y:
+                flags.add(scope + "_position_" + axis)
+
+    def rows(table):
+        hands = table.get("Hands", {})
+        return hands.get("HandTransforms", []) if type(hands) is dict else None
+
+    first, second = rows(left), rows(right)
+    if type(first) is not list or type(second) is not list or len(first) != len(second):
+        flags.add("hand_unresolved")
+    else:
+        for a, b in zip(first, second):
+            if (type(a) is not dict or type(b) is not dict
+                    or type(a.get("Color")) is not str or not a["Color"]
+                    or a["Color"] != b.get("Color") or a.get("GUID", missing) != b.get("GUID", missing)):
+                flags.add("hand_unresolved")
+                continue
+            inspect(a.get("Transform", missing), b.get("Transform", missing), "hand")
+            inspect(a.get("Position", missing), b.get("Position", missing), "hand", position=True)
+
+    # No guessing a seat from an object's name, tint, location or Hands boolean.
+    objects = {obj["GUID"]: obj for obj in right["ObjectStates"]}
+    if len(objects) != len(left["ObjectStates"]):
+        flags.add("object_unresolved")
+    for a in left["ObjectStates"]:
+        b = objects.get(a["GUID"])
+        if b is None:
+            flags.add("object_unresolved")
+        else:
+            inspect(a.get("Transform", missing), b.get("Transform", missing), "object")
+    return sorted(flags)
+
+
+def compare_saves(source, output, *, geometry=False):
     """Read-only, conservative comparison. Never emit user keys, GUIDs or values."""
     require(source is not None and source.suffix.lower() == output.suffix.lower() == ".json",
             "Select two saved JSON files.")
@@ -230,19 +281,23 @@ def compare_saves(source, output):
     diff(left, right)
     require(read_file(source) == before and read_file(output) == after,
             "Save changed during comparison.")
-    return dict(status="different" if changes else "equivalent",
-                byte_identical=before == after, changed=sorted(changes))
+    result = dict(status="different" if changes else "equivalent",
+                  byte_identical=before == after, changed=sorted(changes))
+    if geometry:
+        result["position_diagnostics"] = transform_drift(left, right)
+    return result
 
 
 def run(source, output, *, apply=None, check=False, rollback=None, assets=None,
-        keep_script=False, compare=False, verify_plan=None):
+        keep_script=False, compare=False, verify_plan=None, geometry=False):
+    require(not geometry or compare, "Use --geometry only with --compare.")
     if verify_plan is not None:
         require(not (compare or check or apply is not None) and HASH.fullmatch(verify_plan),
                 "Supply one original preview plan for verification only.")
     if compare:
         require(not any((apply is not None, check, rollback is not None, assets, keep_script)),
                 "Compare takes only --save and --output.")
-        return compare_saves(source, output)
+        return compare_saves(source, output, geometry=geometry)
     require(not (keep_script and rollback is not None), "Use rollback without upgrade flags.")
     require(output.suffix.lower() == ".json" and output.parent.is_dir()
             and not output.is_symlink(), "Choose a fresh JSON slot in an existing folder.")
@@ -364,6 +419,8 @@ def main(argv=None):
     parser.add_argument("--assets", type=Path, help="Optional local image manifest")
     parser.add_argument("--keep-script", action="store_true",
                         help="Make a checkpoint or update images without changing any script")
+    parser.add_argument("--geometry", action="store_true",
+                        help="With --compare, flag position axes without coordinates or identities")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--compare", action="store_true", help="Report only changed field categories")
     action.add_argument("--verify-plan", metavar="PLAN",

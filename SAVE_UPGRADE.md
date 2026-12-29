@@ -72,6 +72,23 @@ if ($LASTEXITCODE -ne 0) { throw "Stop and reconcile both files." }
 
 The utility substitutes only the top-level LuaScript and explicitly requested image string tokens. Other saved bytes are retained, including BOM, numeric spelling, Global and object LuaScriptState, object scripts and XML, hands, hidden zones, tokens, transforms, deck order, nested objects, custom data, notes and turn settings. It validates a second JSON parse. Each file is staged, flushed and linked without replacing an existing name. The backup and destination are separate steps. This is not a transaction across files, a guarantee against power loss or a lock against another process. Keep drafts, saves and receipts away from public logs.
 
+## Physical round trip and hand position drift
+
+**Partial physical evidence, outside MCP.** A single-view operator test on TTS 20.0.8 at [986d66d](https://github.com/arthexis/gway-tabletop/commit/986d66d5a90fb67c43cbb6cc78b377a439ed09b4) reported a successful standalone P1 to P2 copy, manual load, second save and loaded rollback. The original was byte-identical. Before loading, only Global Lua changed. After saving again the P2 script hash matched and the operator confirmed piece identities and poses, deck order, turn, counter and Lua state. Six hand zones retained their reported identities and colors but changed coordinates. One reported Y difference was +1.369. Full geometry preservation remains open. This is a sanitized operator report. The regression fixture is synthetic.
+
+The [save schema](https://kb.tabletopsimulator.com/custom-content/save-file-format/) distinguishes Hands.HandTransforms from ordinary object transforms and the per-object Hands flag. The [player API](https://api.tabletopsimulator.com/player/instance/#gethandtransform) exposes position, rotation and scale by color and index. Neither establishes a permissible displacement here. The [standalone Lab load and save handlers](https://github.com/arthexis/gway-tabletop/blob/986d66d5a90fb67c43cbb6cc78b377a439ed09b4/lua/Lab.lua#L40-L41) do not call [the hand setter](https://github.com/arthexis/gway-tabletop/blob/986d66d5a90fb67c43cbb6cc78b377a439ed09b4/lua/Lab.lua#L323). The observation localizes drift to the load/save interval. Engine adjustment, script effects and serialization remain distinct hypotheses.
+
+Use the following read-only comparison on trusted local files. Never include private saves or raw diffs in reports.
+
+```powershell
+py -3 save_upgrade.py --save $src --output $dst --compare --geometry
+py -3 save_upgrade.py --save $dst --output $resaved --compare --geometry
+```
+
+Set $resaved to the separate post-load JSON. The first comparison should show only scripts for a Global-only replacement. Exit 2 still means different, even for expected changes. The optional position_diagnostics list flags axes, never values. It pairs Hands.HandTransforms by array slot with matching Color and matching GUID when present, and top-level objects by GUID. It checks Transform.posX/Y/Z and the fixture's Position.x/y/z hand layout. An object flag alone does not identify a seat. Unresolved pairs need local review. The strict comparison still covers order, rotations, scale, settings and unrecognized fields. An empty diagnostic list cannot certify geometry. No tolerance, corrective write or automatic retry is applied.
+
+**Next authorized control.** Use two fresh synthetic copies from the same starting save. Keep one on unchanged P1, upgrade only the other to P2. Fix TTS build, table, hands settings and seats. Avoid hand operations. For each arm compare before load, immediately after load using local read-only getHandTransform if available, after manual save to a fresh slot and after a second unchanged cycle. Check correspondence locally before comparing runtime and serialized coordinates. Record only axes affected, pairing confidence and whether drift recurs. Shared drift suggests a common load/save path. P2-only drift needs script isolation. A stable runtime with divergent saved values warrants a serializer check. Stop on unexplained drift and retain originals. Never compensate by moving a hand.
+
 ## Later acceptance in TTS
 
 Use a disposable synthetic table. Record the original turn, poses, deck order, zones, counters and expected script version privately. Load the verified copy manually, inspect those invariants, save to a third slot and compare that file with the verified copy. Inspect every changed category locally, including any onLoad rewrites. Rehearse restoring into a fourth slot. Keep the test separate from a live game.
