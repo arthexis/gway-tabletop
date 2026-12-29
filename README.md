@@ -1,5 +1,7 @@
 # gway-tabletop
 
+[Build a private art-only deck from a curator manifest](ART_DECK.md) with a script-free scene, standalone object and copy-only revisions.
+
 Local Python and Lua bridge for Tabletop Simulator and GWay MCP.
 [Roadmap and acceptance criteria](https://github.com/arthexis/gway-tabletop/issues/1).
 
