@@ -249,6 +249,10 @@ local function exercise(size)
     menu["Poker: toggle local bridge"]("White")
     assert(#send(packet("events")).entries==1)
     send(packet("shuffle",{deck=guid,revision=before}),"stale_revision")
+    local original=Player.White.steam_id
+    Player.White.steam_id="999999"
+    send(packet("snapshot"),"disabled")
+    Player.White.steam_id=original
     Player.White.host=false
     onPlayerChangeColor()
     Player.White.host=true

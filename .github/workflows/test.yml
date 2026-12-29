@@ -15,11 +15,49 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install "Pillow>=10.1,<14"
       - run: python -m unittest discover -s tests -v
+  native-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: arthexis/gway-remote
+          ref: 0b438a8b40cb4b514e4f6626fb3a76784e0cf647
+          path: native-contract
+          sparse-checkout: gway_remote
+          persist-credentials: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-python-contract
+          path: native-contract/gway_remote
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: native-source
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-python-contract
+          path: native-contract/gway_remote
+      - run: python -m unittest discover -s tests -p test_native_provider.py -v
+        env:
+          TABLETOP_ISOLATED_RUNNER: "yes"
   lua:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.2
+      - run: lua5.2 tests/utility.lua
       - run: lua5.2 tests/global.lua
       - run: lua5.2 tests/poker.lua
       - run: lua5.2 tests/operations.lua

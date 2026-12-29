@@ -7,11 +7,27 @@ import sys
 from uuid import uuid4
 
 import bridge
+import lifecycle
 
 VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "table_plan": ("table_plan", "Read a short-lived host choice, allowed actions and effects. No hand contents."),
+    "table_commit": ("table_commit", "Commit one host-prepared lab operation. Stop on uncertain results."),
+    "events_since": ("events", "Resume poker events after a snapshot revision. Refresh snapshot on a gap."),
+    "editor_probe": ("editor_probe", "Check editor response independently from Lua. Returns no script contents."),
+    "save_prepare": ("save_prepare", "Ask the armed owner console to observe one new manual TTS save. No disk save command."),
+    "save_verify": ("save_verify", "Check the local ticket receipt. Never returns paths or contents."),
+    "reload_preview": ("reload_preview", "Check eligibility for a locally confirmed Save & Play of the fresh copy."),
+    "reload_request": ("reload_request", "Request local confirmation to reload the active fresh copy. Unsaved changes are discarded. Check save_verify."),
+    "table_status": ("table_status", "Observe whether the standalone utility adapter is enabled. No process control."),
+    "table_inventory": ("table_inventory", "Public object counts and optional host-shared native turn color."),
+    "object_inspect": ("object_inspect", "Inspect only the host-granted public figurine. No arbitrary target."),
+    "object_highlight": ("object_highlight", "Consume one host-approved two-second public highlight."),
+    "notebook_read": ("notebook_read", "Read only this session's managed public Grey GWay Rules tab."),
+    "notebook_write": ("notebook_write", "Create or replace only this session's managed public Grey GWay Rules text."),
+    "chat_announce": ("chat_announce", "Send plain text to everyone as GWay, never as a player. Public only."),
     "game_state": ("game_state", "Custom game public zones, turn, Gold and Wound counts."),
     "game_hand": ("game_hand", "Read only the custom game's assigned Blue hand."),
     "game_play": ("game_play", "Play one Blue command in the custom game with the current revision."),
@@ -33,10 +49,15 @@ TOOLS = {
     "card_flip": ("flip", "Turn over a loose table card."),
     "deck_collect": ("collect", "Collect all active cards including hands. Leave reserve jokers."),
 }
-PUBLIC = {"game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
+PUBLIC = {"table_status", "table_inventory", "notebook_read", "game_state", "events", "status", "deck_list", "snapshot", "deck_inspect"}
 FIELDS = {
+    "ticket": {"type":"string","pattern":"^[a-f0-9]{32}$","description":"Short-lived ticket from the local host console."},
+    "copy_id": {"type":"string","pattern":"^[a-f0-9]{32}$","description":"Opaque verified copy receipt."},
+    "text": {"type": "string", "minLength": 1, "maxLength": 240,
+             "description": "Public plain text, one line up to 240 UTF-8 bytes without markup."},
     "command": {"type": "string", "maxLength": 128,
                 "description": "choose N, draw, summon ID, gold ID, power IDs, challenge IDs, respond [IDs], bury ID, destroy ID, end"},
+    "handle": {"type":"string", "pattern":"^[a-f0-9]{32}$", "description":"Use only the current object_inspect handle."},
     "slots": {"type": "string", "minLength": 1, "pattern": "^(keep|1?2?3?4?5?)$"},
     "deck": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
     "card": {"type": "string", "pattern": "^[a-f0-9]{6}$"},
@@ -48,13 +69,15 @@ FIELDS = {
                    "description": "Unique mutation ID. Preserve it and all arguments on retry."},
     **{k: {"type": "number", "minimum": -40, "maximum": 40} for k in ("x", "z")},
 }
-ERRORS = frozenset("""order_disabled disabled invalid_arguments request_conflict busy stale_revision
+ERRORS = frozenset("""outcome_unknown order_disabled disabled invalid_arguments request_conflict busy stale_revision
 invalid_identity missing_card moving overlapping_hands invalid_index foreign_cards
 locked_object check_reserve forbidden unknown_deck unknown_target invalid_count
 unknown_hand place_one_card_on_table check_table timeout_check_table""".split())
 
 
 def fields(action):
+    if action in lifecycle.FIELDS:
+        return lifecycle.FIELDS[action]
     keys = bridge.SCHEMA[action].split()
     if action in bridge.WRITES:
         keys.extend(("revision", "request_id"))
@@ -63,7 +86,7 @@ def fields(action):
 
 def declarations():
     for name, (action, description) in TOOLS.items():
-        keys = fields(action)
+        keys = ["revision"] if name == "events_since" else fields(action)
         properties = {k: FIELDS[k] for k in keys}
         if action == "cut":
             properties["count"] = dict(FIELDS["count"], minimum=2, maximum=52)
@@ -71,7 +94,7 @@ def declarations():
                    inputSchema=dict(type="object", properties=properties,
                                     required=keys, additionalProperties=False),
                    annotations=dict(readOnlyHint=name in PUBLIC,
-                                    destructiveHint=action in bridge.WRITES))
+                                    destructiveHint=action in bridge.WRITES or action in lifecycle.WRITES))
 
 
 def require(ok):
@@ -104,6 +127,65 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name == "table_plan":
+        adapter, op = data["adapter"], data["operation"]
+        effects = {
+            "inspect": "observe", "join": "ordered_pile", "move": "center",
+            "rotate": "yaw_plus_90", "deposit": "empty_zone", "extract": "top_to_center",
+            "play": "reveal_to_center", "focus": "host_overlay", "notify": "host_message",
+            "cruzar": "cross_one_visible_material",
+        }
+        allowed = {"lab_v1": ("inspect", "join"), "lab_v2": set(effects) - {"cruzar"},
+                   "tomo_v1": ("cruzar",)}
+        require(op in allowed[adapter] and data["bound"] is True and data["audience"] == "public")
+        require(type(data["selected"]) is int and 1 <= data["selected"] <= 2)
+        require(type(data["capacity"]) is int and data["capacity"] in (0, 16))
+        members = {key: count(data["members"][key]) for key in ("Card", "Deck", "Figurine")}
+        require(sum(members.values()) == count(data["occupied"]) <= data["capacity"])
+        out = dict(adapter=adapter, operation=op, bound=True, selected=data["selected"],
+                   occupied=data["occupied"], capacity=data["capacity"], audience="public",
+                   members=members)
+        if adapter == "lab_v1":
+            return out
+        require(data["selected"] == (2 if op == "join" else 1) or op == "inspect")
+        if adapter == "lab_v2":
+            require(type(data["completed"]) is int and 0 <= data["completed"] <= 1000000)
+            out["completed"] = data["completed"]
+        # Exactly the local actor's confirmed choice is legal. Do not reflect Lua text.
+        out.update(actions=[] if op == "inspect" else [op], preview=effects[op],
+                   reveals_card=op == "play")
+        return out
+    if name == "table_commit":
+        require(data["verified"] is True)
+        return {"verified": True}
+    if name == "table_status":
+        require(type(data["enabled"]) is bool)
+        return {"enabled": data["enabled"]}
+    if name == "table_inventory":
+        keys = ("cards", "decks", "zones", "pieces")
+        require(all(type(data[k]) is int and 0 <= data[k] <= 100000 for k in keys))
+        result = {k:data[k] for k in keys}
+        if "native_turn" in data:
+            turn = data["native_turn"]
+            require(type(turn) is dict and turn["state"] in ("active","unknown","disabled"))
+            result["native_turn"] = {"state": turn["state"]}
+            if turn["state"] == "active":
+                require(turn["color"] in ("White","Brown","Red","Orange","Yellow",
+                                          "Green","Teal","Blue","Purple","Pink"))
+                result["native_turn"]["color"] = turn["color"]
+        return result
+    if name == "object_inspect":
+        require(bridge.valid("handle", data["handle"]) and type(data["yaw"]) is int
+                and 0 <= data["yaw"] < 360 and type(data["public_zone"]) is bool
+                and type(data["highlight_allowed"]) is bool)
+        return {k:data[k] for k in ("handle","yaw","public_zone","highlight_allowed")}
+    if name == "notebook_read":
+        exists, body = data["exists"], data["body"]
+        require(type(exists) is bool and (bridge.valid("text", body) if exists else body == ""))
+        return {"exists":exists, "body":body}
+    if name in ("chat_announce", "notebook_write", "object_highlight"):
+        require(data["accepted"] is True)
+        return {"accepted":True}
     if name.startswith("game_"):
         def identifier(key):
             require(type(key) is str and re.fullmatch("[A-Z][A-Z0-9_]{0,11}", key))
@@ -217,6 +299,22 @@ async def invoke(name, args):
     if type(name) is not str or name not in TOOLS or type(args) is not dict:
         return {"error": "invalid_tool_call"}
     action = TOOLS[name][0]
+    if action in lifecycle.FIELDS:
+        return await asyncio.to_thread(lifecycle.operation, action, args)
+    if name == "events_since":
+        if (set(args) != {"revision"} or not bridge.valid("revision", args["revision"])
+                or len(args["revision"]) > 48):
+            return {"error": "invalid_arguments"}
+        page = await invoke("events", {})
+        if "error" in page:
+            return page
+        epoch, seq = args["revision"].split("-")
+        rows = page["result"]["entries"]
+        gap = (epoch != page["revision"].split("-")[0]
+               or not rows[0]["seq"] - 1 <= int(seq) <= rows[-1]["seq"])
+        page["result"] = dict(refresh=gap, entries=[] if gap else
+                              [row for row in rows if row["seq"] > int(seq)])
+        return page
     if (set(args) != set(fields(action)) or
             not all(bridge.valid(k, v) for k, v in args.items()) or
             (action == "cut" and not 2 <= args["count"] <= 52)):
@@ -235,6 +333,9 @@ async def invoke(name, args):
         if name == "deck_order" and "order" not in data:
             return dict(receipt, error="order_disabled")
         require(bridge.valid("revision", reply["revision"]))
+        if name == "table_commit":
+            require(args["revision"].endswith("-1")
+                    and reply["revision"] == args["revision"][:-1] + "2")
         result = sanitize(name, data)
         if name == "events":
             require(result["entries"][-1]["seq"] == int(reply["revision"].split("-")[1]))
@@ -251,7 +352,7 @@ def error(rid, code, message):
     return dict(jsonrpc="2.0", id=rid, error=dict(code=code, message=message))
 
 
-async def dispatch(req):
+async def dispatch(req, *, session_check=None):
     if (type(req) is not dict or req.get("jsonrpc") != "2.0"
             or type(req.get("method")) is not str):
         return error(None, -32600, "Invalid request")
@@ -272,7 +373,20 @@ async def dispatch(req):
         params = req.get("params")
         if type(params) is not dict:
             return error(rid, -32602, "Invalid params")
-        data = await invoke(params.get("name"), params.get("arguments", {}))
+        name = params.get("name")
+        if session_check is None:
+            data = await invoke(name, params.get("arguments", {}))
+        elif name == "status":
+            # A correlated ping says nothing about permission to operate a table.
+            data = await invoke(name, params.get("arguments", {}))
+            data["session"] = session_check()
+        elif session_check() != "unlocked":
+            data = {"error": "session_unavailable"}
+        else:
+            data = await invoke(name, params.get("arguments", {}))
+            if session_check() != "unlocked":
+                write = type(name) is str and name in TOOLS and (TOOLS[name][0] in bridge.WRITES or name in lifecycle.WRITES)
+                data = {"error": "outcome_unknown" if write else "session_unavailable"}
         result = {"content": [{"type": "text", "text": json.dumps(data)}],
                   "isError": "error" in data}
     else:
@@ -280,13 +394,13 @@ async def dispatch(req):
     return dict(jsonrpc="2.0", id=rid, result=result)
 
 
-def main():
+def main(*, session_check=None):
     stream = sys.stdin.buffer
     while raw := stream.readline(MAX_FRAME + 1):
         if len(raw) > MAX_FRAME:
             return
         try:
-            reply = asyncio.run(dispatch(json.loads(raw)))
+            reply = asyncio.run(dispatch(json.loads(raw), session_check=session_check))
         except (ValueError, RecursionError):
             reply = error(None, -32700, "Parse error")
         if reply is not None:

@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parent
 LIMIT = 16 * 1024 * 1024
 # Source-only pins. Updating a release requires review of this manifest.
 TARGETS = {
-    "poker": ("cc97a0f3f8800317f512c76c7a40da9c697308b9", "lua/Global.lua",
-              "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec"),
+    "poker": ("6291bd227c3b5aabd14b39cc79bf893581935950", "lua/Global.lua",
+              "299f52c5555276e5d0d3293355fb7a9d93f453f8c21aa9c98f6f82238ffeba7a"),
     "tomo": ("3da1511fd575e60cbd750ab206892085c35cbf39", "lua/Tomo.lua",
              "2fc28efc892d9150f5764cb64bce0a320e6b5f1da4df2ccb9486a98775df350a"),
 }
@@ -29,6 +29,7 @@ SOURCES = {
     "4c60b611f39272aab8489aef02717d5d9959fae1d17e40e61c853c0586e71b2f": "tomo",  # 33983c5
     "421160622cf66ca7174173b8e36e55e3055c252419cfa9695d088c66b576f773": "tomo",  # d6f7570
     "d46d938ae01b83551dfe86b5d05bcdd4658bd9cb3115cad152e1049ac4cc90e1": "tomo",  # 70aaa61
+    "22f6abb8c211e60034695b8db0eec0cd9a0330f0274a25cda21377f92af41aec": "poker",  # cc97a0f
     "f3197de40c24de1aea5c706112abfb9760b848df5c125f75b2cca0617ddc4bb7": "tomo",  # b2b92a7
     "c9f01f62fd0f90703f9c3738e306f03a48e464d1b14f314330bd2991d372ca11": "tomo",  # 1b4ee38
     "b9d5bd820cae0c0eacc17afec8d6ee00e512c7a59e2b59c47d5fa4b54c40bda5": "tomo",  # 29331a6

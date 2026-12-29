@@ -17,10 +17,16 @@ READS = {"game_state": "", "game_hand": "", "poker": "", "events": "", "diagnost
 WRITES = {"game_play": "command", "exchange": "slots", "shuffle": "deck", "cut": "deck count", "draw": "deck x z",
           "deal": "deck player count", "move": "card x z", "flip": "card",
           "collect": ""}
+READS.update(table_plan="", object_inspect="", table_status="", table_inventory="", notebook_read="")
+WRITES.update(table_commit="", object_highlight="handle", chat_announce="text", notebook_write="text")
 SCHEMA = {"ping": "", **READS, **WRITES}
 
 
 def valid(key, value):
+    if key == "text":
+        return (type(value) is str and 0 < len(value) <= 240 and value.isprintable()
+                and value.strip() != "" and not set(value).intersection("[]<>")
+                and len(value.encode("utf8")) <= 240)
     if key == "command":
         return isinstance(value, str) and 1 <= len(value) <= 128 and re.fullmatch(
             r"(?:draw|end|choose [1-9][0-9]?|(?:summon|gold|destroy|bury) [A-Z][A-Z0-9_]{0,11}|"
@@ -32,7 +38,7 @@ def valid(key, value):
         return type(value) is int and 1 <= value <= 54
     if key in ("x", "z"):
         return type(value) in (int, float) and -40 <= value <= 40
-    patterns = {"deck": "[a-f0-9]{6}", "card": "[a-f0-9]{6}",
+    patterns = {"handle": "[a-f0-9]{32}", "deck": "[a-f0-9]{6}", "card": "[a-f0-9]{6}",
                 "player": "[A-Z][a-z]{1,11}", "revision": "[a-f0-9]{32}-[0-9]+",
                 "request_id": "[a-f0-9]{32}"}
     return isinstance(value, str) and re.fullmatch(patterns[key], value)
@@ -109,7 +115,7 @@ async def request(action, *, request_id=None, game_port=GAME_PORT, reply_port=RE
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("action", nargs="?", choices=SCHEMA, default="ping")
-    for name in ("deck", "card", "player", "revision", "request-id", "slots", "command"):
+    for name in ("deck", "card", "player", "revision", "request-id", "slots", "command", "text", "handle"):
         parser.add_argument("--" + name)
     parser.add_argument("--count", type=int)
     parser.add_argument("--x", type=float)
