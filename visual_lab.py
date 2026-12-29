@@ -42,48 +42,70 @@ def font(size):
         return ImageFont.load_default(size=size)
 
 
-def badge_layout(index, mode):
+def badge_layout(index, mode, *, resistance=None):
     """Coordinates relative to the artwork. Preserve the lateral offsets in hand."""
     y = {"table":560, "hand":116}[mode]
     groups = (((0,0),), ((0,-30),(0,30)), ((0,-31),(-31,31),(31,31)))
-    centers = [(466+dx,y+dy) for dx,dy in groups[index%3]]
+    centers = [(466+dx,y+dy) for dx,dy in groups[index%3 if resistance is None else resistance-1]]
     return (-13,y-48,78,y+48), centers
 
 
-def card_overlay(index, mode, name=None):
+def draw_symbol(draw, x, y, symbol):
+    ink="#c9eee8"
+    if symbol=="blade":
+        draw.polygon([(x,y-16),(x+5,y-5),(x+2,y+8),(x-2,y+8),(x-5,y-5)],fill=ink)
+        draw.line((x-9,y+7,x+9,y+7),fill=ink,width=3)
+        draw.line((x,y+7,x,y+15),fill=ink,width=3)
+    elif symbol=="veil":
+        draw.arc((x-12,y-13,x+12,y+10),180,360,fill=ink,width=3)
+        draw.line([(x-12,y-2),(x-9,y+13),(x+9,y+13),(x+12,y-2)],fill=ink,width=3)
+    elif symbol=="cup":
+        draw.arc((x-11,y-13,x+11,y+7),0,180,fill=ink,width=4)
+        draw.line((x,y+6,x,y+14),fill=ink,width=3)
+        draw.line((x-7,y+14,x+7,y+14),fill=ink,width=3)
+    elif symbol=="thread":
+        draw.arc((x-12,y-11,x+7,y+7),45,346,fill=ink,width=3)
+        draw.arc((x-6,y-5,x+12,y+13),220,155,fill=ink,width=3)
+    elif symbol=="shield":
+        draw.polygon(((x,y-15),(x+11,y-7),(x+8,y+7),(x,y+14),(x-8,y+7),(x-11,y-7)),fill=ink)
+    else:
+        raise ValueError("Unknown visual symbol")
+
+
+def card_overlay(index, mode, name=None, *, power=None, symbols=None, title_font=font):
     margin_x,margin_y=MARGIN
     overlay=Image.new("RGBA",(CARD_SIZE[0]+2*margin_x,CARD_SIZE[1]+2*margin_y))
     draw=ImageDraw.Draw(overlay)
     name = NAMES[index] if name is None else name
     size=72
-    while size>18 and draw.textlength(name,font=font(size))>456:
+    while size>18 and draw.textlength(name,font=title_font(size))>456:
         size-=2
-    title_font=font(size)
+    name_font=title_font(size)
     # Center the visible ink on the card edge, including the descenders.
-    bbox=draw.textbbox((0,0),name,font=title_font,anchor="mm")
+    bbox=draw.textbbox((0,0),name,font=name_font,anchor="mm")
     title_y=margin_y+6-(bbox[1]+bbox[3])//2
-    draw.text((margin_x+242,title_y+4),name,font=title_font,fill="#080e16",
+    draw.text((margin_x+242,title_y+4),name,font=name_font,fill="#080e16",
               anchor="mm",stroke_width=5)
-    draw.text((margin_x+240,title_y),name,font=title_font,fill="#fff3d7",
+    draw.text((margin_x+240,title_y),name,font=name_font,fill="#fff3d7",
               anchor="mm",stroke_width=1,stroke_fill="#35283a")
-    (x0,y0,x1,y1),centers=badge_layout(index,mode)
+    (x0,y0,x1,y1),centers=badge_layout(index,mode,resistance=None if symbols is None else len(symbols))
     draw.rounded_rectangle((margin_x+x0,margin_y+y0,margin_x+x1,margin_y+y1),
                            12,fill="#162438",outline="#ffd581",width=3)
-    draw.text((margin_x+(x0+x1)//2,margin_y+(y0+y1)//2),str(index%4+1),
+    draw.text((margin_x+(x0+x1)//2,margin_y+(y0+y1)//2),str(index%4+1 if power is None else power),
               font=font(68),fill="#fff3d7",anchor="mm")
-    for x,y in centers:
+    for i,(x,y) in enumerate(centers):
         x+=margin_x
         y+=margin_y
         draw.ellipse((x-28,y-28,x+28,y+28),fill="#142536",outline="#c9eee8",width=4)
-        draw.polygon(((x,y-15),(x+11,y-7),(x+8,y+7),(x,y+14),(x-8,y+7),(x-11,y-7)),
-                     fill="#c9eee8")
+        symbol = "shield" if symbols is None else symbols[i]
+        draw_symbol(draw,x,y,symbol)
     return overlay
 
 
-def card_composite(index, mode, name=None):
-    overlay=card_overlay(index,mode,name)
+def card_composite(index, mode, name=None, *, art=None, **overlay_options):
+    overlay=card_overlay(index,mode,name,**overlay_options)
     composition=Image.new("RGBA",overlay.size)
-    composition.paste(card_art(index),MARGIN)
+    composition.paste(card_art(index) if art is None else art,MARGIN)
     composition.alpha_composite(overlay)
     return composition
 

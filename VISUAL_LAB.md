@@ -13,3 +13,5 @@ La [API de objetos](https://api.tabletopsimulator.com/object/#setvectorlines) pe
 La preparación usa botones del asiento y dos cartas sintéticas precolocadas boca abajo. La prueba Lua comprueba que ambas confirmaciones precedan a la revelación. Los botones, XML y objetos visibles del ensayo no constituyen una frontera de privacidad. Quedan pendientes el arrastre desde manos nativas, la inspección separada de habilidades, la comprobación visual en TTS y la prueba de privacidad con dos clientes ordinarios y ocultación normal. Usar solo datos sintéticos hasta esa prueba. El guion carece de lecturas de manos y de acceso a Remote.
 
 Los eventos son una secuencia de laboratorio. Los valores, capacidades y recompensas del ejemplo no fijan reglas de Masters. El mazo oficial y las escenas históricas conservan su flujo.
+
+El renderer admite arte local y un proveedor de fuente, Poder y símbolos explícitos. Las pruebas genéricas solo usan arte sintético. Los nombres, efectos, procedencia y archivos de una colección real se suministran en privado y quedan fuera de este repositorio.

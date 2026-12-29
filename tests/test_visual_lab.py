@@ -45,3 +45,14 @@ class VisualLab(unittest.TestCase):
             table,hand=(visual_lab.badge_layout(index,mode) for mode in ("table","hand"))
             self.assertEqual(table[0][::2],hand[0][::2])
             self.assertEqual([a for a,b in table[1]],[a for a,b in hand[1]])
+
+    def test_explicit_values_can_render_without_lab_art(self):
+        art=Image.new("RGB",(480,640),"#215956")
+        opts=dict(art=art,power=7,symbols=["blade","cup","thread"])
+        table=visual_lab.card_composite(0,"table","Provenance",**opts)
+        hand=visual_lab.card_composite(0,"hand","Provenance",**opts)
+        self.assertNotEqual(table.tobytes(),hand.tobytes())
+        self.assertEqual(art.getpixel((200,200)),table.getpixel((252,248))[:3])
+        self.assertEqual(art.getpixel((200,200)),hand.getpixel((252,248))[:3])
+        with self.assertRaises(ValueError):
+            visual_lab.card_composite(0,"hand","Provenance",art=art,power=7,symbols=["unknown"])
