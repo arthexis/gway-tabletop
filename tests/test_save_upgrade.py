@@ -235,3 +235,49 @@ class Upgrade(unittest.TestCase):
         with self.assertRaises(app.Stop):
             self.run_copy(compare=True, assets=self.dest)
         self.assertFalse(list(self.root.rglob("*.bak")))
+
+    def test_plan_verification_requires_both_files(self):
+        view = self.run_copy()
+        self.assertEqual(view["planned_changes"], ["scripts"])
+        self.assertEqual(view["state_migration"], "preserve_serialized_state")
+        token = view["plan"]
+        self.assertEqual(self.run_copy(verify_plan=token),
+                         dict(status="unconfirmed", backup="absent", destination="absent"))
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+        self.run_copy(apply=token)
+        self.assertEqual(self.run_copy(verify_plan=token),
+                         dict(status="verified", backup="verified", destination="verified"))
+        backup = next(self.root.rglob("*.bak"))
+        recovery = self.root / "TS_Save_3.json"
+        restore = app.run(None, recovery, rollback=view["backup_id"])
+        self.assertEqual(restore["state_migration"], "restore_exact_backup")
+        app.run(None, recovery, rollback=view["backup_id"], apply=restore["plan"])
+        self.assertEqual(app.run(None, recovery, rollback=view["backup_id"],
+                                 verify_plan=restore["plan"])["status"], "verified")
+        backup.write_bytes(b"changed")
+        self.assertEqual(self.run_copy(check=True)["status"], "verified")
+        self.assertEqual(self.run_copy(verify_plan=token),
+                         dict(status="unconfirmed", backup="different", destination="verified"))
+        self.assertEqual(backup.read_bytes(), b"changed")
+        self.source.write_bytes(self.raw + b" ")
+        with self.assertRaises(app.Stop):
+            self.run_copy(verify_plan=token)
+
+    def test_checkpoint_verification_cli_is_private_and_read_only(self):
+        view = self.run_copy(keep_script=True)
+        self.assertEqual(view["planned_changes"], [])
+        args = ["--save", str(self.source), "--output", str(self.dest),
+                "--keep-script", "--verify-plan", view["plan"]]
+        self.run_copy(keep_script=True, apply=view["plan"])
+        self.dest.write_bytes(b"private-marker")
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ex:
+            app.main(args)
+        self.assertEqual(ex.exception.code, 2)
+        self.assertEqual(json.loads(out.getvalue()),
+                         dict(status="unconfirmed", backup="verified", destination="different"))
+        self.assertEqual(self.dest.read_bytes(), b"private-marker")
+        for flags in (dict(check=True), dict(compare=True), dict(apply=view["plan"])):
+            with self.assertRaises(app.Stop):
+                self.run_copy(verify_plan=view["plan"], keep_script=True, **flags)
+        with self.assertRaises(app.Stop):
+            self.run_copy(verify_plan=view["plan"])
