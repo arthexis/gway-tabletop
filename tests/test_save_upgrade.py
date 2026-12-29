@@ -135,9 +135,9 @@ class Upgrade(unittest.TestCase):
         self.run_copy(assets=manifest, apply=view["plan"])
         data = json.loads(self.dest.read_bytes())
         self.assertEqual(data["FutureField"]["ImageURL"], rule["old"])
-        self.assertEqual(data["ObjectStates"][0]["CustomDeck"]["1"]["FaceURL"], png.as_uri())
+        self.assertEqual(data["ObjectStates"][0]["CustomDeck"]["1"]["FaceURL"], png.resolve().as_uri())
         self.assertEqual(data["ObjectStates"][0]["DeckIDs"], [100, 101])
-        self.assertEqual(data["ObjectStates"][-1]["CustomImage"]["ImageURL"], png.as_uri())
+        self.assertEqual(data["ObjectStates"][-1]["CustomImage"]["ImageURL"], png.resolve().as_uri())
         for change in (dict(old="absent"), dict(file="../new.png"), dict(sha256="bad")):
             manifest.write_text(json.dumps([rule | change]))
             with self.assertRaises(app.Stop):
