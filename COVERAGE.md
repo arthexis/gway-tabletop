@@ -6,6 +6,8 @@ Baseline 33/72 implemented (46%), 21/72 simulated (29%), 0/72 physical. P0 candi
 
 P1 candidate 53/72 implemented (74%), 53/72 with simulated provider assertions (74%), 0/72 physical. These are narrowly scoped examples. S for F4 is a fixed notification to the consenting host. E4 is a single marked test card revealed locally, without a general hand reader. G6–G8 cover only the locally granted action, including one optional Tomo Pase. A9 covers the lab counter and interruption flag. No general engine restore, authenticated remote-player binding or multi-user privacy claim. See the separate physical gates below.
 
+After #37 and #38 on main 508c6f4, the [offline copy updater](SAVE_UPGRADE.md) adds migration and rollback checks to the A4–A7 recovery workflow. This is a local file operation outside MCP. Keep 53/72 implemented and simulated, 0/72 physically credited. The [saved-table fixture](tests/saved_table.json) and [migration tests](tests/test_save_upgrade.py) exercise persistence independently of editor replies.
+
 Physical gate | Status | Evidence required
 ---|---|---
 Public Lab | Pending | Two ordinary seats, no hand use, observed action and rejection, independently recorded effect and receipt

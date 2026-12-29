@@ -1,0 +1,178 @@
+"""Synthetic saves only. No editor, game, TTS directory or network."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+import save_upgrade as app
+
+
+class Upgrade(unittest.TestCase):
+    def setUp(self):
+        stack = self.enterContext(contextlib.ExitStack())
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(Path, "home", return_value=self.root))
+        self.source = self.root / "TS_Save_1.json"
+        self.dest = self.root / "TS_Save_2.json"
+        self.raw = app.BOM + Path("tests/saved_table.json").read_bytes().replace(b"\r\n", b"\n")
+        self.source.write_bytes(self.raw)
+        old = app.digest(b"__REVIEWED_GLOBAL__")
+        self.target = Path("lua/Global.lua").read_text(encoding="utf-8")
+        stack.enter_context(patch.dict(app.SOURCES, {old: "poker"}))
+        stack.enter_context(patch.object(app, "pinned", return_value=self.target))
+        stack.enter_context(patch.object(app, "matching_commit", return_value=None))
+
+    def run_copy(self, **args):
+        return app.run(self.source, self.dest, **args)
+
+    def test_preview_apply_check_and_rollback(self):
+        view = self.run_copy()
+        self.assertEqual(view["status"], "preview")
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+        self.assertEqual(self.run_copy(check=True)["status"], "absent")
+        self.assertEqual(self.run_copy(apply=view["plan"])["status"], "created")
+        self.assertEqual(self.run_copy(apply=view["plan"])["status"], "already_verified")
+        self.assertEqual(self.source.read_bytes(), self.raw)
+        expected = self.raw.replace(b'"__REVIEWED_GLOBAL__"', json.dumps(self.target).encode(), 1)
+        self.assertEqual(self.dest.read_bytes(), expected)
+        self.assertEqual(self.run_copy(check=True)["status"], "verified")
+        self.assertEqual(app.run(self.dest, self.root/"unused.json")["status"], "already_current")
+        recovery = self.root / "TS_Save_3.json"
+        self.source.write_bytes(b"overwritten later")
+        back = app.run(None, recovery, rollback=view["backup_id"])
+        app.run(None, recovery, rollback=view["backup_id"], apply=back["plan"])
+        self.assertEqual(recovery.read_bytes(), self.raw)
+        backup = next(self.root.rglob("*.bak"))
+        backup.write_bytes(b"tampered")
+        with self.assertRaises(app.Stop):
+            app.run(None, recovery, rollback=view["backup_id"])
+
+    def test_reject_invalid_json_and_scripts(self):
+        for data in (self.raw + b"!", self.raw.replace(b'"setup"', b'"playing"'),
+                     self.raw.replace(b'"setup"', b'"interrupted"'),
+                     self.raw.replace(b'abc002', b'abc001'), self.raw.replace(b'abc004', b'bad'),
+                     self.raw.replace(b'"SaveName":', b'"SaveName":"x","SaveName":'),
+                     self.raw.replace(b'__REVIEWED_GLOBAL__', b'unknown'),
+                     self.raw.replace(b'100,101', b'100,NaN')):
+            self.source.write_bytes(data)
+            with self.assertRaises(app.Stop):
+                self.run_copy()
+        self.source.write_bytes(self.raw)
+        with patch.object(app, "pinned", return_value="unreviewed"), self.assertRaises(app.Stop):
+            self.run_copy()
+        self.assertFalse(self.dest.exists())
+
+    def test_drift_and_clobber_refused(self):
+        token = self.run_copy()["plan"]
+        self.source.write_bytes(self.raw + b" ")
+        with self.assertRaises(app.Stop):
+            self.run_copy(apply=token)
+        self.assertFalse(self.dest.exists())
+        self.source.write_bytes(self.raw)
+        self.dest.write_bytes(b"another game")
+        self.assertEqual(self.run_copy(check=True)["status"], "different")
+        with self.assertRaises(app.Stop):
+            self.run_copy(apply=token)
+        self.assertEqual(self.dest.read_bytes(), b"another game")
+        with self.assertRaises(app.Stop):
+            app.run(self.source, self.source)
+
+    def test_uncertain_commit_reconciles_without_second_write(self):
+        token = self.run_copy()["plan"]
+        real_link = os.link
+
+        def lost_reply(src, dst):
+            real_link(src, dst)
+            if dst == self.dest:
+                raise OSError("private")
+
+        with patch("os.link", side_effect=lost_reply) as link:
+            with self.assertRaisesRegex(app.Stop, "uncertain"):
+                self.run_copy(apply=token)
+            self.assertEqual(self.run_copy(check=True)["status"], "verified")
+            self.assertEqual(self.run_copy(apply=token)["status"], "already_verified")
+            self.assertEqual(link.call_count, 2)
+
+    def test_racing_writer(self):
+        token = self.run_copy()["plan"]
+        real_link = os.link
+
+        def race(src, dst):
+            if dst == self.dest:
+                dst.write_bytes(b"racing writer")
+            real_link(src, dst)
+
+        with patch("os.link", side_effect=race), self.assertRaises(app.Stop):
+            self.run_copy(apply=token)
+        self.assertEqual(self.dest.read_bytes(), b"racing writer")
+        self.assertEqual(self.source.read_bytes(), self.raw)
+
+    def test_cli_receipts(self):
+        out, err = io.StringIO(), io.StringIO()
+        args = ["--save", str(self.source), "--output", str(self.dest)]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            app.main(args)
+            self.source.write_bytes(b"PRIVATE_SYNTHETIC_MARKER")
+            with self.assertRaises(SystemExit):
+                app.main(args)
+        self.assertEqual(json.loads(out.getvalue())["status"], "preview")
+        for secret in ("PRIVATE_", "abc002", "TS_Save_", "__REVIEWED_GLOBAL__", "old.png"):
+            self.assertNotIn(secret, out.getvalue() + err.getvalue())
+
+    def test_images_scoped_and_pinned(self):
+        png, manifest = self.root/"new.png", self.root/"manifest.json"
+        Image.new("RGB", (64, 32)).save(png)
+        rule = dict(old="file:///old.png", file=png.name, sha256=app.digest(png.read_bytes()))
+        manifest.write_text(json.dumps([rule]))
+        view = self.run_copy(assets=manifest)
+        self.assertEqual(view["image_references"], 3)
+        self.run_copy(assets=manifest, apply=view["plan"])
+        data = json.loads(self.dest.read_bytes())
+        self.assertEqual(data["FutureField"]["ImageURL"], rule["old"])
+        self.assertEqual(data["ObjectStates"][0]["CustomDeck"]["1"]["FaceURL"], png.resolve().as_uri())
+        self.assertEqual(data["ObjectStates"][0]["DeckIDs"], [100, 101])
+        self.assertEqual(data["ObjectStates"][-1]["CustomImage"]["ImageURL"], png.resolve().as_uri())
+        for change in (dict(old="absent"), dict(file="../new.png"), dict(sha256="bad")):
+            manifest.write_text(json.dumps([rule | change]))
+            with self.assertRaises(app.Stop):
+                self.run_copy(assets=manifest)
+
+    def test_tomo_empty_state_and_guard(self):
+        data = json.loads(self.raw)
+        data["LuaScriptState"] = json.dumps(dict(version=1, groups=[], well=dict(members=[])))
+        sha = app.digest(b"__REVIEWED_GLOBAL__")
+        with patch.dict(app.SOURCES, {sha: "tomo"}):
+            self.assertEqual(app.validate(data)[0], "tomo")
+            for payload in (dict(version=2, groups=[]), dict(version=1, groups=[{}]),
+                            dict(version=1, groups=[], well=dict(failed=True))):
+                data["LuaScriptState"] = json.dumps(payload)
+                with self.assertRaises(app.Stop):
+                    app.validate(data)
+
+    def test_staging_failure_preserves_original(self):
+        view = self.run_copy()
+        with patch("os.fsync", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            self.run_copy(apply=view["plan"])
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(self.source.read_bytes(), self.raw)
+        self.assertFalse(list(self.root.rglob(".gway-*.*")))
+
+    def test_tamper_after_preview(self):
+        token = self.run_copy()["plan"]
+        real_link = os.link
+
+        def alter_after_backup(src, dst):
+            real_link(src, dst)
+            if dst.suffix == ".bak":
+                self.source.write_bytes(self.raw + b" ")
+
+        with patch("os.link", side_effect=alter_after_backup), self.assertRaises(app.Stop):
+            self.run_copy(apply=token)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(next(self.root.rglob("*.bak")).read_bytes(), self.raw)
