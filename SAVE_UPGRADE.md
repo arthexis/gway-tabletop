@@ -15,6 +15,8 @@ $preview = py -3 save_upgrade.py @job --dry-run | ConvertFrom-Json
 $preview
 ```
 
+Standalone Lab has a separate [offline-only manifest](#standalone-lab-migration) and uses the same commands. The following restrictions describe the shared editor release manifest for game scripts.
+
 Check mode, changes and both Global hashes. A new repository commit only changes a table if it changes a reviewed release pin in [tabletop.py](tabletop.py). The script digest uses LF. The optional source_commit is a matching local Git revision, never proof of when or where a save was created. It can be null for limited history. The target commit and its exact script digest are verified from local Git before writing. Unknown custom scripts, missing target blobs, malformed JSON, duplicate keys or object GUIDs, and incompatible state stop the operation.
 
 Supported now: same-mode poker setup and simple Tomo v1 saves without active groups, piles, revealed anchors, player decks or a populated Pozo. Existing active Tomo structures need a separate semantic migration. Utility, Lab, custom Masters, halo builds and arbitrary Lua are outside this release manifest. Use their original save unchanged. The optional #25 reconciliation is independent.
@@ -65,3 +67,7 @@ Only CustomDeck FaceURL and BackURL and CustomImage ImageURL in object records a
 The official [External Editor API](https://api.tabletopsimulator.com/externaleditorapi/) reloads the save during Save & Play. It can discard pending edits. Event 6 reports a save. It cannot create a new slot on request. The existing interactive update-global flow remains available separately. See [Save & Load](https://kb.tabletopsimulator.com/getting-started/games-save-load/), [file format](https://kb.tabletopsimulator.com/custom-content/save-file-format/) and [onLoad and onSave](https://api.tabletopsimulator.com/events/).
 
 Run `python -m unittest discover -s tests -p test_save_upgrade.py` with the synthetic fixture. No physical acceptance credit is earned by the file checks. The [two separate lab and hand-privacy gates](LAB.md) remain open.
+
+## Standalone Lab migration
+
+The copy-only updater recognizes the exact P1 Lab Global and upgrades it to the generic P2 version pinned in save_upgrade.py. Retain source commit 57ac3af7c36ec95edc5ed76690201738168405de in Git history. Use the ordinary preview, apply, check and restore flow above. Only an empty initial state or a completed version-2 lab snapshot is eligible. Reconcile an interrupted save locally before changing scripts. Verify the saved action count, untouched objects and hand zones after loading. Grants and temporary ownership must be issued again. The optional combined Tomo bundle is excluded. The editor and Remote reload allowlists are unchanged.
