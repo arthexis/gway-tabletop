@@ -39,7 +39,7 @@ local function setup()
 end
 local function call(action,rev,id)
     reply=nil
-    onExternalMessage({protocol="gway-tabletop/1",request_id=string.rep(id or "a",32),
+    onExternalMessage({protocol="gway-tabletop/1",request_id=type(id)=="number" and string.format("%032x",id) or string.rep(id or "a",32),
         action=action,revision=rev})
     return reply
 end
@@ -121,7 +121,7 @@ local function execute(op)
     end
     assert(r.result and r.result.operation==op,op)
     nextId=nextId+1
-    assert(not call('table_commit',r.revision,tostring(nextId)),op)
+    assert(not call('table_commit',r.revision,nextId),op)
     drain()
     assert(reply and reply.result.verified)
     return r
@@ -185,5 +185,158 @@ o=single("Figurine")
 table.insert(world,piece("123abc"))
 assert(arm("move").error=="forbidden")
 print("Lab gestures, UI, seat revocation and restore passed")
+
+-- Public operations. The seat owns every capability and every transient resource.
+local function empty()
+    setup()
+    world,selected={},{}
+end
+local function choose(o) selected={o} end
+local function reject(op) assert(arm(op).error=="forbidden",op) end
+o=single("Figurine")
+local locked=false
+o.getLock=function() return locked end
+o.setLock=function(v) locked=v end
+execute("lock")
+assert(locked)
+selected={}
+execute("unlock")
+assert(not locked)
+choose(o)
+execute("lock")
+onPlayerChangeColor()
+reject("unlock")
+o=single("Dice")
+o.getData=function() return {Name="Die_6"} end
+o.getRotationValue=function() return 5 end
+local rolled=0
+o.roll=function() rolled=rolled+1 o.rot.z=90 end
+local rolledPlan=execute("roll")
+assert(reply.result.value==5)
+assert(call("table_commit",rolledPlan.revision,nextId).result.value==5 and rolled==1)
+o.roll=function() o.rot.z=45 end
+local badRoll=arm("roll")
+assert(not commit(badRoll))
+drain()
+timers[#timers]()
+assert(reply.error=="outcome_unknown")
+o=single("Counter")
+local value=7
+o.Counter={getValue=function() return value end,setValue=function(n) value=n end}
+local before=arm("increment")
+value=8
+assert(commit(before).error=="forbidden")
+execute("increment")
+assert(value==9 and reply.result.value==9)
+execute("decrement")
+assert(value==8)
+execute("score")
+assert(xml:find("Score: 8"))
+value=999
+reject("increment")
+value=0
+reject("decrement")
+o=single("Clock")
+local seconds=0
+o.hasTag=function() return true end
+o.Clock={getValue=function() return seconds end,paused=true,
+    startStopwatch=function() o.Clock.paused=false end,
+    pauseStart=function() o.Clock.paused=not o.Clock.paused end}
+reject("resume")
+execute("start")
+seconds=3
+execute("pause")
+assert(o.Clock.paused and reply.result.value==3)
+execute("resume")
+assert(not o.Clock.paused)
+reject("start")
+o=single("Figurine")
+local pinged,view
+host.pingTable=function(pos) pinged=pos end
+host.lookAt=function(v) view=v end
+execute("ping")
+assert(pinged==o.pos)
+reject("ping")
+execute("camera")
+assert(view.position==o.pos)
+Player.Action={Delete=10,Cut=11}
+execute("guard")
+assert(onPlayerAction(host,10,{o})==false)
+assert(onPlayerAction(host,11,{o})==false)
+assert(onPlayerAction(host,11,{piece("f00000")})==nil)
+Time.time=Time.time+31
+assert(onPlayerAction(host,10,{o})==nil)
+local lines={}
+Global={getVectorLines=function() return lines end,setVectorLines=function(t) lines=t end}
+JSON.encode=function(v) return tostring(v) end
+execute("mark")
+assert(#lines==1)
+selected={}
+execute("erase")
+assert(#lines==0)
+choose(o)
+execute("mark")
+lines={{points={}}}
+selected={}
+reject("erase")
+assert(#lines==1)
+empty()
+local h={position={x=20,y=1,z=0},scale={x=3,y=1,z=2},rotation={x=0,y=180,z=0}}
+host.getHandTransform=function(i) assert(i==1) return h end
+host.setHandTransform=function(t,i) assert(i==1) h.position=t.position end
+execute("handup")
+assert(h.position.y==2)
+hand={piece("cccccc")}
+reject("handdown")
+hand={}
+execute("handdown")
+assert(h.position.y==1)
+Player.Blue={seated=true,steam_id="7654321"}
+Turns={turn_color="White",enable=true,getNextTurnColor=function() return "Blue" end}
+local r=arm("nextturn")
+Player.Blue.steam_id="11111"
+assert(commit(r).error=="forbidden")
+execute("nextturn")
+assert(Turns.turn_color=="Blue")
+reject("nextturn")
+local pages={}
+Notes={getNotebookTabs=function() return pages end,
+    addNotebookTab=function(t) pages[1]=t t.index=0 return 0 end,
+    editNotebookTab=function(t) assert(t.index==0) pages[1]=t end}
+execute("note")
+assert(pages[1].color=="White")
+execute("note")
+pages[1].body="private edit"
+reject("note")
+assert(pages[1].body=="private edit")
+empty()
+function spawnObject(params)
+    assert(params.type=="BlockSquare")
+    local block=piece("777777","Block")
+    block.pos=params.position
+    local tags={}
+    block.addTag=function(t) tags[t]=true end
+    block.hasTag=function(t) return tags[t] end
+    block.data="initial"
+    block.getJSON=function() return block.data end
+    block.destruct=function() world={} end
+    world={block}
+    return block
+end
+function getObjectFromGUID(id)
+    for _,obj in ipairs(world) do if obj.getGUID()==id then return obj end end
+end
+execute("spawn")
+assert(#world==1)
+reject("spawn")
+choose(piece("888888","Block"))
+reject("remove")
+choose(world[1])
+world[1].data="edited"
+reject("remove")
+world[1].data="initial"
+execute("remove")
+assert(#world==0)
+print("Generic lab controls and revocation passed")
 
 dofile("tests/tomo_lab.lua")

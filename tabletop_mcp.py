@@ -135,10 +135,28 @@ def sanitize(name, data):
             "play": "reveal_to_center", "focus": "host_overlay", "notify": "host_message",
             "cruzar": "cross_one_visible_material",
         }
-        allowed = {"lab_v1": ("inspect", "join"), "lab_v2": set(effects) - {"cruzar"},
+        generic = {
+            "lock": "lock_owned_figure", "unlock": "unlock_owned_figure",
+            "roll": "roll_public_d6", "handup": "raise_empty_first_hand",
+            "handdown": "restore_empty_first_hand", "ping": "ping_public_target",
+            "camera": "host_camera", "nextturn": "pass_native_turn",
+            "note": "update_host_count_tab", "score": "show_public_counter",
+            "mark": "draw_one_line", "erase": "remove_owned_line",
+            "guard": "prevent_delete_and_cut_30s", "spawn": "one_test_cube",
+            "remove": "remove_owned_cube", "increment": "counter_plus_one",
+            "decrement": "counter_minus_one", "start": "start_stopwatch",
+            "pause": "pause_stopwatch", "resume": "resume_stopwatch",
+        }
+        allowed = {"lab_v3": generic, "lab_v1": ("inspect", "join"), "lab_v2": set(effects) - {"cruzar"},
                    "tomo_v1": ("cruzar",)}
+        effects.update(generic)
         require(op in allowed[adapter] and data["bound"] is True and data["audience"] == "public")
-        require(type(data["selected"]) is int and 1 <= data["selected"] <= 2)
+        require(type(data["selected"]) is int)
+        if adapter == "lab_v3":
+            empty = op in ("handup", "handdown", "nextturn", "note", "spawn", "erase")
+            require(data["selected"] == (0 if empty else 1) and data["capacity"] == 0)
+        else:
+            require(1 <= data["selected"] <= 2)
         require(type(data["capacity"]) is int and data["capacity"] in (0, 16))
         members = {key: count(data["members"][key]) for key in ("Card", "Deck", "Figurine")}
         require(sum(members.values()) == count(data["occupied"]) <= data["capacity"])
@@ -147,16 +165,27 @@ def sanitize(name, data):
                    members=members)
         if adapter == "lab_v1":
             return out
-        require(data["selected"] == (2 if op == "join" else 1) or op == "inspect")
-        if adapter == "lab_v2":
+        if adapter != "lab_v3":
+            require(data["selected"] == (2 if op == "join" else 1) or op == "inspect")
+        if adapter in ("lab_v2", "lab_v3"):
             require(type(data["completed"]) is int and 0 <= data["completed"] <= 1000000)
             out["completed"] = data["completed"]
         # Exactly the local actor's confirmed choice is legal. Do not reflect Lua text.
+        if op in ("increment", "decrement", "score"):
+            require(type(data["value"]) is int and 0 <= data["value"] <= 999)
+            out["value"] = data["value"]
         out.update(actions=[] if op == "inspect" else [op], preview=effects[op],
                    reveals_card=op == "play")
         return out
     if name == "table_commit":
         require(data["verified"] is True)
+        if "operation" in data:
+            op, value = data["operation"], data["value"]
+            limits = {"roll": (1, 6), "increment": (1, 999), "decrement": (0, 998),
+                      "start": (0, 86399), "pause": (0, 86399), "resume": (0, 86399)}
+            low, high = limits[op]
+            require(type(value) is int and low <= value <= high)
+            return dict(verified=True, operation=op, value=value)
         return {"verified": True}
     if name == "table_status":
         require(type(data["enabled"]) is bool)
