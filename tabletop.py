@@ -343,6 +343,7 @@ def update(args):
         require(sys.stdin.isatty(), "Manual save requires a local interactive terminal.")
         print("Save & Play writes the LOADED slot. Save As and Overwrite do not select it.")
         print("Cancel unless you explicitly loaded the target copy via Games > Load before starting.")
+        print("Proceeding confirms explicit Load of the selected slot, including for bound updates.")
         print("Save & Play discards unsaved changes. Close editors and stop play.")
         print("Save the current table over the selected local copy NOW (120 s).", flush=True)
         require(receive(server, 120)["messageID"] == 6, "Expected a manual game save.")
@@ -354,7 +355,7 @@ def update(args):
             return
         backup(name, latest[1], items, args.to, original["-1"])
         phrase = f"SAVED CLEAN {latest[1][:12]} {expected[:12]}"
-        print("Confirm explicit Load of the selected slot, no pending edits and permission for Save & Play.")
+        print("Confirm the same table, no pending edits and permission for Save & Play.")
         require(input(f"Type {phrase} to reload: ") == phrase, "Cancelled.")
         require(saved(path) == latest and states(exchange(server)) == baseline,
                 "Table or scripts changed during confirmation.")
