@@ -1,0 +1,285 @@
+"""Offline copy-on-write upgrades for reviewed TTS Globals. Never contact a game."""
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+
+from tabletop import ROOT, SOURCES, TARGETS, Stop, digest, pinned, require, unique
+
+LIMIT = 128 * 1024 * 1024
+HASH = re.compile("[0-9a-f]{64}")
+BOM = b"\xef\xbb\xbf"
+
+
+def read_file(path, limit=LIMIT):
+    before = path.lstat()
+    require(stat.S_ISREG(before.st_mode) and before.st_size <= limit,
+            "Expected a bounded regular file.")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+        actual = os.fstat(stream.fileno())
+    after = path.lstat()
+    require(len(data) == before.st_size == actual.st_size == after.st_size
+            and os.path.samestat(before, actual) and os.path.samestat(actual, after)
+            and before.st_mtime_ns == after.st_mtime_ns, "File changed during read.")
+    return data
+
+
+def invalid_number(_):
+    raise Stop("Invalid JSON number.")
+
+
+def parse(text):
+    try:
+        return json.loads(text, object_pairs_hook=unique, parse_constant=invalid_number,
+                          parse_float=Decimal)
+    except (ValueError, RecursionError, ArithmeticError):
+        raise Stop("Invalid JSON.") from None
+
+
+def validate(table):
+    require(type(table) is dict and type(table.get("SaveName")) is str and table["SaveName"].strip()
+            and type(table.get("ObjectStates")) is list and type(table.get("LuaScript")) is str
+            and type(table.get("LuaScriptState", "")) is str and type(table.get("XmlUI", "")) is str,
+            "Expected a named JSON table with Global Lua.")
+    ids = set()
+
+    def check(obj):
+        require(type(obj) is dict and type(obj.get("GUID")) is str
+                and re.fullmatch("[a-f0-9]{6}", obj["GUID"]) and obj["GUID"] not in ids,
+                "Invalid or repeated object identity.")
+        ids.add(obj["GUID"])
+        for key in ("LuaScript", "LuaScriptState", "XmlUI"):
+            require(type(obj.get(key, "")) is str, "Invalid object script field.")
+        for key in ("ContainedObjects", "ChildObjects"):
+            require(type(obj.get(key, [])) is list, "Invalid child list.")
+            for item in obj.get(key, []):
+                check(item)
+        require(type(obj.get("States", {})) is dict, "Invalid object states.")
+        for item in obj.get("States", {}).values():
+            check(item)
+
+    for obj in table["ObjectStates"]:
+        check(obj)
+    sha = digest(table["LuaScript"].replace("\r\n", "\n").encode())
+    mode = SOURCES.get(sha)
+    require(mode in ("poker", "tomo") and mode in TARGETS, "Unknown or customized Global. Preserve the original.")
+    state = table.get("LuaScriptState", "")
+    if mode == "poker":
+        require(state in ("", "setup"), "Finish the hand and save a clean setup first.")
+    elif state:
+        payload = parse(state)
+        require(type(payload) is dict and type(payload.get("version")) is int
+                and payload["version"] == 1 and payload.get("groups") in ([], {}),
+                "Unsupported state or active groups. Keep this save on its current version.")
+        require(payload.get("well") in (None, {}, [], {"members": []}, {"members": {}})
+                and all(payload.get(k) in (None, {}, []) for k in ("piles", "arms", "revealed")),
+                "Active Tomo structures require dedicated migration.")
+    return mode, sha
+
+
+def matching_commit(mode, sha):
+    """Identify a matching source in local history. Never infer a save's creation commit."""
+    target, path, expected = TARGETS[mode]
+    if sha == expected:
+        return target
+
+    def git(*args):
+        result = subprocess.run(["git", "--no-replace-objects", *args], cwd=ROOT,
+                                env={**os.environ, "GIT_NO_LAZY_FETCH": "1",
+                                     "GIT_TERMINAL_PROMPT": "0"},
+                                capture_output=True, timeout=5)
+        return result.stdout if result.returncode == 0 else b""
+
+    history = git("log", "-64", "--format=%H", target, "--", path)
+    for commit in history.decode("ascii").splitlines():
+        if re.fullmatch("[a-f0-9]{40}", commit) and digest(git("cat-file", "blob", commit+":"+path)) == sha:
+            return commit
+    return None
+
+
+def rewrite(text, patches):
+    """Replace only approved JSON string tokens, preserving even number spelling and whitespace."""
+    decoder = json.JSONDecoder(parse_float=Decimal)
+    spans = []
+    whitespace = re.compile(r"[ \t\r\n]*")
+
+    def skip(i):
+        return whitespace.match(text, i).end()
+
+    def visit(i, path):
+        if path in patches:
+            old, end = decoder.raw_decode(text, i)
+            require(type(old) is str, "Invalid patch target.")
+            spans.append((i, end, json.dumps(patches[path], ensure_ascii=True)))
+            return end
+        if text[i] not in "[{":
+            return decoder.raw_decode(text, i)[1]
+        mapping = text[i] == "{"
+        i = skip(i + 1)
+        index = 0
+        while text[i] not in "]}":
+            key = index
+            if mapping:
+                key, i = decoder.raw_decode(text, i)
+                i = skip(skip(i) + 1)
+            i = skip(visit(i, path + (key,)))
+            index += 1
+            if text[i] == ",":
+                i = skip(i + 1)
+        return i + 1
+
+    visit(skip(0), ())
+    require(len(spans) == len(patches), "Patch target missing.")
+    chunks, cursor = [], 0
+    for start, stop, token in spans:
+        chunks.extend((text[cursor:start], token))
+        cursor = stop
+    return "".join(chunks) + text[cursor:]
+
+
+def publish(path, data, guard):
+    """Link a fully written sibling into an unused name. No clobbering fallback."""
+    if os.path.lexists(path):
+        require(read_file(path) == data, "Destination occupied. Select a different unused slot.")
+        guard()
+        return "already_verified"
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".gway-", delete=False)
+    staged = Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        guard()
+        require(read_file(staged) == data, "Staged bytes changed.")
+        try:
+            os.link(staged, path)
+            require(read_file(path) == data, "Publication uncertain. Check the destination.")
+            guard()
+        except (OSError, Stop, KeyboardInterrupt):
+            raise Stop("Publication uncertain. Inspect with --check before retrying.") from None
+        return "created"
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
+    require(output.suffix.lower() == ".json" and output.parent.is_dir()
+            and not output.is_symlink(), "Choose a fresh JSON slot in an existing folder.")
+    history = Path.home() / ".gway-tabletop" / "save-history"
+    if rollback is not None:
+        require(HASH.fullmatch(rollback) and source is None and assets is None, "Invalid rollback.")
+        source = history / (rollback + ".bak")
+    else:
+        require(source is not None and source.suffix.lower() == ".json", "Select a JSON save.")
+    require(source.resolve() != output.resolve(), "Use a separate destination.")
+    if output.exists():
+        require(not source.samefile(output), "Destination aliases the original.")
+    raw = read_file(source)
+    fingerprint = digest(raw)
+    require(rollback is None or rollback == fingerprint, "Backup digest mismatch.")
+    text = raw.decode("utf-8-sig")
+    table = parse(text)
+    mode, current = validate(table)
+    revision, _, target_sha = TARGETS[mode]
+    patches, resources = {}, {}
+    if rollback is None:
+        target = pinned(mode)
+        require(digest(target.encode()) == target_sha and target.strip(), "Invalid pinned script.")
+        if current != target_sha:
+            patches[("LuaScript",)] = target
+        if assets:
+            from save_assets import replacements
+            resources = replacements(table, assets, patches, read_file, parse)
+    else:
+        target_sha = current
+        revision = matching_commit(mode, current)
+    if patches:
+        updated = rewrite(text, patches)
+        for keys, new in patches.items():
+            obj = table
+            for key in keys[:-1]:
+                obj = obj[key]
+            obj[keys[-1]] = new
+        require(parse(updated) == table and validate(table) == (mode, target_sha),
+                "Verification failed. No migration.")
+        candidate = (BOM if raw.startswith(BOM) else b"") + updated.encode()
+    else:
+        candidate = raw
+    require(len(candidate) <= LIMIT, "Updated save exceeds size limit.")
+    token = digest(json.dumps([fingerprint, digest(candidate), revision, str(source.resolve()),
+                               str(output.resolve()), rollback,
+                               sorted(resources.values())]).encode())
+
+    def guard():
+        require(read_file(source) == raw, "Source changed. Preview again.")
+        for path, expected in resources.items():
+            require(digest(read_file(path)) == expected, "Local image changed.")
+
+    changes = []
+    if ("LuaScript",) in patches:
+        changes.append("Replace Global Lua with the reviewed same-game version.")
+        if revision == "6291bd227c3b5aabd14b39cc79bf893581935950":
+            changes.append("Poker bridge access resets on seat or connection changes.")
+    if resources:
+        changes.append("Use pinned local PNGs. Keep the original card IDs and layout.")
+    if rollback:
+        changes.append("Restore the complete original JSON into a new slot.")
+    result = dict(mode=mode, changes=changes,
+                  source_commit=matching_commit(mode, current), source_lua=current,
+                  target_commit=revision, target_lua=target_sha, backup_id=fingerprint,
+                  preserved="all_other_saved_fields", mode_change=False,
+                  global_changed=("LuaScript",) in patches, image_references=len(patches)
+                  - int(("LuaScript",) in patches), plan=token, reload="manual_load_copy")
+    if check:
+        guard()
+        result["status"] = ("absent" if not os.path.lexists(output) else
+                            "verified" if read_file(output) == candidate else "different")
+    elif not patches and rollback is None:
+        result.update(status="already_current", reload="none")
+    elif apply is None:
+        guard()
+        result["status"] = ("preview" if not os.path.lexists(output) else
+                            "already_verified" if read_file(output) == candidate else "occupied")
+    else:
+        require(apply == token, "Plan changed. Preview again.")
+        if rollback is None:
+            history.mkdir(parents=True, mode=0o700, exist_ok=True)
+            require(not history.is_symlink(), "Invalid backup directory.")
+            publish(history / (fingerprint + ".bak"), raw, guard)
+        result["status"] = publish(output, candidate, guard)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--save", dest="source", type=Path)
+    src.add_argument("--rollback", help="Recover an exact backup into a new slot")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--assets", type=Path, help="Optional local image manifest")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--apply", metavar="PLAN")
+    action.add_argument("--check", action="store_true")
+    action.add_argument("--dry-run", action="store_true", help="Preview only (default)")
+    args = vars(parser.parse_args(argv))
+    args.pop("dry_run")
+    try:
+        result = run(**args)
+    except Stop as exc:
+        parser.exit(1, f"Stopped. {exc}\n")
+    except (OSError, ValueError, RuntimeError, ArithmeticError, subprocess.TimeoutExpired, KeyboardInterrupt):
+        parser.exit(1, "Stopped. Check the inputs and use --check before retrying.\n")
+    print(json.dumps(result, indent=2))
+    if result["status"] in ("absent", "different", "occupied"):
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

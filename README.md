@@ -3,6 +3,10 @@
 Local Python and Lua bridge for Tabletop Simulator and GWay MCP.
 [Roadmap and acceptance criteria](https://github.com/arthexis/gway-tabletop/issues/1).
 
+## Existing saved tables
+
+[Preview a reviewed upgrade, create a copy, verify or roll back](SAVE_UPGRADE.md) with `save_upgrade.py`. TTS can stay open. Load the verified copy manually. The original slot remains untouched.
+
 ## Local Global updater (Windows, Python 3.11+ and Git)
 
 Use a trusted checkout after review. Save a separate **local JSON** copy of

@@ -1,0 +1,23 @@
+{
+  "SaveName": "PRIVATE_SYNTHETIC_TITLE",
+  "LuaScript": "__REVIEWED_GLOBAL__",
+  "LuaScriptState": "setup",
+  "XmlUI": "<Panel id=\"kept\"/>",
+  "Hands": {"Enable":true,"Hiding":0,"HandTransforms":[{"Color":"White","Position":{"x":0,"y":1,"z":-11}}]},
+  "Turns": {"Enable":true,"TurnColor":"Blue","Order":["White","Blue"]},
+  "Notebook": {"Tabs":[{"body":"PRIVATE_SYNTHETIC_MARKER"}]},
+  "ObjectStates": [
+    {"GUID":"abc001","Name":"DeckCustom","DeckIDs":[100,101],
+     "Transform":{"posX":0.123456789123456789123,"posY":1,"posZ":2,"rotY":90},
+     "CustomDeck":{"1":{"FaceURL":"file:///old.png","BackURL":"file:///back.png","NumWidth":2,"NumHeight":1}},
+     "ContainedObjects":[
+       {"GUID":"abc002","Name":"CardCustom","CardID":100,"GMNotes":"PRIVATE_SYNTHETIC_MARKER",
+        "CustomDeck":{"1":{"FaceURL":"file:///old.png"}}},
+       {"GUID":"abc003","Name":"CardCustom","CardID":101,"LuaScript":"return 1","LuaScriptState":"opaque"}]},
+    {"GUID":"abc004","Name":"HiddenZone","FogColor":"Blue","Transform":{"posX":10,"posZ":3}},
+    {"GUID":"abc005","Name":"Card","Hands":true,"Transform":{"posX":0,"posZ":-11}},
+    {"GUID":"abc006","Name":"Custom_Token","CustomImage":{"ImageURL":"file:///old.png"},
+     "States":{"2":{"GUID":"abc007","Name":"Token","LuaScript":"-- untouched"}}}
+  ],
+  "FutureField":{"LuaScript":"__REVIEWED_GLOBAL__","ImageURL":"file:///old.png"}
+}
