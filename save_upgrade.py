@@ -235,7 +235,10 @@ def compare_saves(source, output):
 
 
 def run(source, output, *, apply=None, check=False, rollback=None, assets=None,
-        keep_script=False, compare=False):
+        keep_script=False, compare=False, verify_plan=None):
+    if verify_plan is not None:
+        require(not (compare or check or apply is not None) and HASH.fullmatch(verify_plan),
+                "Supply one original preview plan for verification only.")
     if compare:
         require(not any((apply is not None, check, rollback is not None, assets, keep_script)),
                 "Compare takes only --save and --output.")
@@ -311,6 +314,27 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None,
                   preserved="all_other_saved_fields", mode_change=False,
                   global_changed=("LuaScript",) in patches, image_references=len(patches)
                   - int(("LuaScript",) in patches), plan=token, reload="manual_load_copy")
+    result["state_migration"] = "restore_exact_backup" if rollback else "preserve_serialized_state"
+    result["planned_changes"] = sorted({"scripts" if path == ("LuaScript",) else
+                                        "deck_definitions" if "CustomDeck" in path else
+                                        "image_definitions" for path in patches})
+    if verify_plan is not None:
+        require(verify_plan == token, "Plan changed. Check the original inputs and checkout.")
+        require(not history.is_symlink(), "Invalid backup directory.")
+        backup = history / (fingerprint + ".bak")
+
+        def inspect(path, expected):
+            if not os.path.lexists(path):
+                return "absent"
+            return "verified" if read_file(path) == expected else "different"
+
+        destination = inspect(output, candidate)
+        recovery = inspect(backup, raw)
+        guard()
+        require(destination == inspect(output, candidate) and recovery == inspect(backup, raw),
+                "Files changed during verification.")
+        return dict(status="verified" if destination == recovery == "verified" else "unconfirmed",
+                    destination=destination, backup=recovery)
     if check:
         guard()
         result["status"] = ("absent" if not os.path.lexists(output) else
@@ -342,6 +366,8 @@ def main(argv=None):
                         help="Make a checkpoint or update images without changing any script")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--compare", action="store_true", help="Report only changed field categories")
+    action.add_argument("--verify-plan", metavar="PLAN",
+                        help="Read-only check of preview, destination and original backup")
     action.add_argument("--apply", metavar="PLAN")
     action.add_argument("--check", action="store_true")
     action.add_argument("--dry-run", action="store_true", help="Preview only (default)")
@@ -354,7 +380,7 @@ def main(argv=None):
     except (OSError, ValueError, RuntimeError, ArithmeticError, subprocess.TimeoutExpired, KeyboardInterrupt):
         parser.exit(1, "Stopped. Check the inputs and use --check before retrying.\n")
     print(json.dumps(result, indent=2))
-    if result["status"] in ("absent", "different", "occupied"):
+    if result["status"] in ("absent", "different", "occupied", "unconfirmed"):
         raise SystemExit(2)
 
 

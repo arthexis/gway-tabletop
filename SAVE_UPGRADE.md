@@ -2,6 +2,14 @@
 
 Use a trusted full Git checkout and Python 3.11+. The local CLI reads a **saved JSON snapshot**. It never connects to TTS or Steam. You can leave TTS running. Pause play, finish any active poker hand, save the current position manually and wait for the write to finish. Use an ordinary local folder with hard links and no competing editor or sync client. Keep the source and all backups private.
 
+## Updating a table already in play
+
+1. Before pulling, finish or reconcile any earlier update using its original checkout. Save the latest position in a separate slot. Keep that file and the old images. A Git pull alone does not edit a save.
+2. For a checkpoint or local art refresh, use the first recipe below. For a reviewed Global change, use the second. Work from a clean full checkout of main. Check `git status --short --branch` and record `git rev-parse HEAD` after pulling. Keep the checkout, inputs, plan and backup ID private and unchanged until verification.
+3. Inspect `planned_changes` before applying. An empty list means no field edits relative to the input. Expect only scripts for a Global upgrade or deck_definitions and/or image_definitions for art. For rollback the input is the backup. Confirm the source and target script hashes. A newer repository commit can have the same target script.
+4. Check `state_migration`. This release preserves serialized state or restores an exact backup. It never translates a data schema. Only use compatible saves listed below. If a future script needs a different schema, retain the old script until a versioned converter, validation and rollback fixture exist. A checkpoint alone cannot make incompatible data safe.
+5. Apply once. Verify the original plan before loading. If the reply disappears, go directly to verification. Keep playing on the original only after resolving which slot is authoritative.
+
 ## Existing games with active state or custom scripts
 
 Use **--keep-script** for a checkpoint or art-only revision of a trusted save. The default script migration restrictions still apply without this option. This mode works without Git history. It accepts the supported named JSON structure, including active hands, groups, nested decks and custom Lua. It never evaluates Lua or replaces serialized state. Untrusted saves can still run code when opened in TTS. Only load your own trusted copies.
@@ -14,14 +22,16 @@ $job = @('--save', $src, '--output', $dst, '--keep-script')
 $preview = py -3 save_upgrade.py @job | ConvertFrom-Json
 $preview
 # After reviewing the plan
+if ($preview.status -ne "preview") { throw "Review preview status first." }
 py -3 save_upgrade.py @job --apply $preview.plan
-py -3 save_upgrade.py @job --check
+py -3 save_upgrade.py @job --verify-plan $preview.plan
+if ($LASTEXITCODE -ne 0) { throw "Stop and reconcile both files." }
 py -3 save_upgrade.py --save $src --output $dst --compare
 ```
 
 A checkpoint is byte-identical. Art-only changes use the image manifest below. The existing rollback command can recover either type of backup into a new slot. Restoring a JSON snapshot cannot recreate unsaved changes or replace missing external files. Loading an active save still depends on the original game's own save/load logic.
 
-**--compare** reads two JSON files without writing. It reports only fixed categories of differences, never arbitrary keys, paths, card faces or GUIDs. For an art change expect only deck_definitions or image_definitions. For a Global-only upgrade expect scripts. A category change exits 2, including expected changes. Use --check for exact verification against a plan. A formatting-only difference is equivalent with byte_identical=false. Array order matters. Compare the verified candidate with a separate save after loading to detect any unexpected onLoad changes. Stop and inspect if poses, hands, turns, scripts, containers or other fields drift.
+**--compare** reads two JSON files without writing. It reports only fixed categories of differences, never arbitrary keys, paths, card faces or GUIDs. For an art change expect only deck_definitions or image_definitions. For a Global-only upgrade expect scripts. A category change exits 2, including expected changes. Use --verify-plan with the original token for exact verification. A formatting-only difference is equivalent with byte_identical=false. Array order matters. Compare the verified candidate with a separate save after loading to detect any unexpected onLoad changes. Stop and inspect if poses, hands, turns, scripts, containers or other fields drift.
 
 ## Preview a reviewed change
 
@@ -40,23 +50,33 @@ Standalone Lab has a separate [offline-only manifest](#standalone-lab-migration)
 
 Check mode, changes and both Global hashes. A new repository commit only changes a table if it changes a reviewed release pin in [tabletop.py](tabletop.py). The script digest uses LF. The optional source_commit is a matching local Git revision, never proof of when or where a save was created. It can be null for limited history. The target commit and its exact script digest are verified from local Git before writing. Unknown custom scripts, missing target blobs, malformed JSON, duplicate keys or object GUIDs, and incompatible state stop the operation.
 
-For script replacement the supported scope is same-mode poker setup and simple Tomo v1 saves without active groups, piles, revealed anchors, player decks or a populated Pozo. Existing active Tomo structures need a separate semantic migration. Utility, Lab, custom Masters, halo builds and arbitrary Lua are outside this release manifest. Use their original save unchanged. The optional #25 reconciliation is independent.
+For script replacement the supported scope is same-mode poker setup and simple Tomo v1 saves without active groups, piles, revealed anchors, player decks or a populated Pozo. Existing active Tomo structures need a separate semantic migration. Utility, combined Lab bundles, custom Masters, halo builds and arbitrary Lua are outside this release manifest. Use their original save unchanged. The optional #25 reconciliation is independent.
 
 ## Create and reconcile
 
 Only proceed when status is preview and the change matches your intent. No need to close the application. The plan binds the exact source bytes, destination, target and optional image versions. A changed plan requires a fresh preview.
 
 ```powershell
+if ($preview.status -ne "preview") { throw "Review preview status first." }
 py -3 save_upgrade.py @job --apply $preview.plan
-py -3 save_upgrade.py @job --check
+py -3 save_upgrade.py @job --verify-plan $preview.plan
+if ($LASTEXITCODE -ne 0) { throw "Stop and reconcile both files." }
 ```
 
 * **already_current** means the reviewed script is already present and no image change was requested. No copy or reload is needed.
 * **created** or **already_verified** means the candidate bytes were verified on disk. The original slot remains intact. An exact backup lives under `~/.gway-tabletop/save-history/<backup_id>.bak`. Keep the backup ID and original resources locally.
-* **verified** from --check means the chosen destination matches this exact candidate. Load that copy through Games > Save & Load. Inspect the actual table before continuing play or saving again. Manual loading runs onLoad, which can change objects. No automatic gameplay verification is implied.
+* **verified** from --verify-plan means the original plan still matches the current inputs and both the destination and backup match the expected bytes. The older --check checks only the destination against a fresh computation. It cannot establish backup integrity. Neither command writes. Keep external assets separately.
+* **unconfirmed** exits 2. Inspect destination and backup independently. If either is absent or different, stop. Preserve any existing files. If the plan changed, use the checkout and inputs from the original preview to investigate. Never substitute a fresh token as evidence for an old write.
+* After successful verification, load that copy through Games > Save & Load. Inspect the actual table before continuing play or saving again. Manual loading runs onLoad, which can change objects. No automatic gameplay verification is implied.
 * **absent**, **different** or **occupied** exits with status 2. A refused operation exits with status 1. After any lost response stop and check both slots with the same version of the checkout and original inputs. Never automatically repeat an uncertain write. An interrupted backup can exist even when the destination is absent.
 
 The utility substitutes only the top-level LuaScript and explicitly requested image string tokens. Other saved bytes are retained, including BOM, numeric spelling, Global and object LuaScriptState, object scripts and XML, hands, hidden zones, tokens, transforms, deck order, nested objects, custom data, notes and turn settings. It validates a second JSON parse. Each file is staged, flushed and linked without replacing an existing name. The backup and destination are separate steps. This is not a transaction across files, a guarantee against power loss or a lock against another process. Keep drafts, saves and receipts away from public logs.
+
+## Later acceptance in TTS
+
+Use a disposable synthetic table. Record the original turn, poses, deck order, zones, counters and expected script version privately. Load the verified copy manually, inspect those invariants, save to a third slot and compare that file with the verified copy. Inspect every changed category locally, including any onLoad rewrites. Rehearse restoring into a fourth slot. Keep the test separate from a live game.
+
+For public Lab use two ordinary seats with hands off and record an allowed effect and a refusal. Separately enable hands with normal hiding, use two ordinary non-teammate views and check a synthetic private marker with its owner. It must be absent from the other view and all public replies and events. Never publish marker values. Host or Black/GM inspection alone cannot establish privacy. Neither test authenticates a remote Steam caller.
 
 ## Restore the exact prior JSON
 
@@ -67,8 +87,10 @@ $restored = Read-Host 'Another unused JSON slot'
 $undo = @('--rollback', $preview.backup_id, '--output', $restored)
 $restore = py -3 save_upgrade.py @undo | ConvertFrom-Json
 $restore
+if ($restore.status -ne "preview") { throw "Review rollback status first." }
 py -3 save_upgrade.py @undo --apply $restore.plan
-py -3 save_upgrade.py @undo --check
+py -3 save_upgrade.py @undo --verify-plan $restore.plan
+if ($LASTEXITCODE -ne 0) { throw "Stop and inspect the recovery slot." }
 ```
 
 Load the restored slot manually. It references the original assets. The backup does not contain external files, later edits or unsaved moves.
