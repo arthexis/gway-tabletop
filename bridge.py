@@ -17,8 +17,8 @@ READS = {"game_state": "", "game_hand": "", "poker": "", "events": "", "diagnost
 WRITES = {"game_play": "command", "exchange": "slots", "shuffle": "deck", "cut": "deck count", "draw": "deck x z",
           "deal": "deck player count", "move": "card x z", "flip": "card",
           "collect": ""}
-READS.update(object_inspect="", table_status="", table_inventory="", notebook_read="")
-WRITES.update(object_highlight="handle", chat_announce="text", notebook_write="text")
+READS.update(table_plan="", object_inspect="", table_status="", table_inventory="", notebook_read="")
+WRITES.update(table_commit="", object_highlight="handle", chat_announce="text", notebook_write="text")
 SCHEMA = {"ping": "", **READS, **WRITES}
 
 

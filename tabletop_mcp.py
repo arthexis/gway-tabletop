@@ -13,6 +13,9 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
+    "table_plan": ("table_plan", "Read the local host's short-lived lab selection, zone counts and allowed operation."),
+    "table_commit": ("table_commit", "Commit one host-prepared lab operation. Stop on uncertain results."),
+    "events_since": ("events", "Resume poker events after a snapshot revision. Refresh snapshot on a gap."),
     "editor_probe": ("editor_probe", "Check editor response independently from Lua. Returns no script contents."),
     "save_prepare": ("save_prepare", "Ask the armed owner console to observe one new manual TTS save. No disk save command."),
     "save_verify": ("save_verify", "Check the local ticket receipt. Never returns paths or contents."),
@@ -83,7 +86,7 @@ def fields(action):
 
 def declarations():
     for name, (action, description) in TOOLS.items():
-        keys = fields(action)
+        keys = ["revision"] if name == "events_since" else fields(action)
         properties = {k: FIELDS[k] for k in keys}
         if action == "cut":
             properties["count"] = dict(FIELDS["count"], minimum=2, maximum=52)
@@ -124,6 +127,19 @@ def mapping(value, key, sanitize):
 
 def sanitize(name, data):
     require(type(data) is dict)
+    if name == "table_plan":
+        require(data["adapter"] == "lab_v1" and data["bound"] is True
+                and data["audience"] == "public" and data["operation"] in ("inspect", "join"))
+        require(type(data["selected"]) is int and 1 <= data["selected"] <= 2)
+        require(type(data["capacity"]) is int and data["capacity"] in (0, 16))
+        members = {key: count(data["members"][key]) for key in ("Card", "Deck", "Figurine")}
+        require(sum(members.values()) == count(data["occupied"]) <= data["capacity"])
+        return dict(adapter=data["adapter"], operation=data["operation"], bound=True,
+                    selected=data["selected"], occupied=data["occupied"], capacity=data["capacity"],
+                    audience=data["audience"], members=members)
+    if name == "table_commit":
+        require(data["verified"] is True)
+        return {"verified": True}
     if name == "table_status":
         require(type(data["enabled"]) is bool)
         return {"enabled": data["enabled"]}
@@ -267,6 +283,20 @@ async def invoke(name, args):
     action = TOOLS[name][0]
     if action in lifecycle.FIELDS:
         return await asyncio.to_thread(lifecycle.operation, action, args)
+    if name == "events_since":
+        if (set(args) != {"revision"} or not bridge.valid("revision", args["revision"])
+                or len(args["revision"]) > 48):
+            return {"error": "invalid_arguments"}
+        page = await invoke("events", {})
+        if "error" in page:
+            return page
+        epoch, seq = args["revision"].split("-")
+        rows = page["result"]["entries"]
+        gap = (epoch != page["revision"].split("-")[0]
+               or not rows[0]["seq"] - 1 <= int(seq) <= rows[-1]["seq"])
+        page["result"] = dict(refresh=gap, entries=[] if gap else
+                              [row for row in rows if row["seq"] > int(seq)])
+        return page
     if (set(args) != set(fields(action)) or
             not all(bridge.valid(k, v) for k, v in args.items()) or
             (action == "cut" and not 2 <= args["count"] <= 52)):
@@ -285,6 +315,9 @@ async def invoke(name, args):
         if name == "deck_order" and "order" not in data:
             return dict(receipt, error="order_disabled")
         require(bridge.valid("revision", reply["revision"]))
+        if name == "table_commit":
+            require(args["revision"].endswith("-1")
+                    and reply["revision"] == args["revision"][:-1] + "2")
         result = sanitize(name, data)
         if name == "events":
             require(result["entries"][-1]["seq"] == int(reply["revision"].split("-")[1]))

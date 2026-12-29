@@ -1,6 +1,6 @@
 # Tabletop capability audit
 
-The source provider advertises **32** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
+The source provider advertises **35** tools over stdio. A declaration does not mean that a particular Global implements the action, that a remote node has registered it or that this conversation has a live TTS connection. Use a trusted local editor session only. Loopback and correlation IDs do not authenticate other local processes.
 
 ## Independent utility table
 
