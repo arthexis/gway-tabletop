@@ -20,7 +20,7 @@ def pose(x, z, *, flipped=False):
                 rotZ=180 if flipped else 0, scaleX=1, scaleY=1, scaleZ=1)
 
 
-def image_card(index):
+def card_art(index):
     image = Image.new("RGB", (480, 640), COLORS[index % len(COLORS)])
     draw = ImageDraw.Draw(image)
     for j in range(14):
@@ -28,21 +28,72 @@ def image_card(index):
         cx, cy = 240+int(54*math.sin(index+j/5)), 297+int(60*math.cos(index+j/4))
         draw.arc((cx-radius,cy-radius,cx+radius,cy+radius), j*16, j*16+207,
                  ("#dcaa6b", "#77a39b", "#c5a1ac")[j%3], width=5)
-    try:
-        title = ImageFont.truetype("DejaVuSerif.ttf",70)
-    except OSError:
-        title = ImageFont.load_default(size=70)
-    draw.text((241,57), NAMES[index], font=title, fill="#080e16", anchor="mm", stroke_width=4)
-    draw.text((239,53), NAMES[index], font=title, fill="#fff3d7", anchor="mm")
-    draw.rounded_rectangle((19,524,114,618),12,fill="#162438",outline="#ffd581",width=3)
-    draw.text((66,572),str(index%4+1),font=title,fill="#fff3d7",anchor="mm")
-    circles = [(418,555)] if index%3==0 else ([(418,525),(418,585)] if index%3==1
-                                              else [(418,513),(388,571),(448,571)])
-    for x,y in circles:
-        draw.ellipse((x-23,y-23,x+23,y+23),fill="#142536",outline="#c9eee8",width=3)
-        draw.polygon(((x,y-12),(x+9,y-6),(x+6,y+6),(x,y+11),(x-6,y+6),(x-9,y-6)),
-                     fill="#c9eee8")
     return image
+
+
+MARGIN=(52,48)
+CARD_SIZE=(480,640)
+
+
+def font(size):
+    try:
+        return ImageFont.truetype("DejaVuSerif.ttf",size)
+    except OSError:
+        return ImageFont.load_default(size=size)
+
+
+def badge_layout(index, mode):
+    """Coordinates relative to the artwork. Preserve the lateral offsets in hand."""
+    y = {"table":560, "hand":116}[mode]
+    groups = (((0,0),), ((0,-30),(0,30)), ((0,-31),(-31,31),(31,31)))
+    centers = [(466+dx,y+dy) for dx,dy in groups[index%3]]
+    return (-13,y-48,78,y+48), centers
+
+
+def card_overlay(index, mode, name=None):
+    margin_x,margin_y=MARGIN
+    overlay=Image.new("RGBA",(CARD_SIZE[0]+2*margin_x,CARD_SIZE[1]+2*margin_y))
+    draw=ImageDraw.Draw(overlay)
+    name = NAMES[index] if name is None else name
+    size=72
+    while size>18 and draw.textlength(name,font=font(size))>456:
+        size-=2
+    title_font=font(size)
+    # Center the visible ink on the card edge, including the descenders.
+    bbox=draw.textbbox((0,0),name,font=title_font,anchor="mm")
+    title_y=margin_y+6-(bbox[1]+bbox[3])//2
+    draw.text((margin_x+242,title_y+4),name,font=title_font,fill="#080e16",
+              anchor="mm",stroke_width=5)
+    draw.text((margin_x+240,title_y),name,font=title_font,fill="#fff3d7",
+              anchor="mm",stroke_width=1,stroke_fill="#35283a")
+    (x0,y0,x1,y1),centers=badge_layout(index,mode)
+    draw.rounded_rectangle((margin_x+x0,margin_y+y0,margin_x+x1,margin_y+y1),
+                           12,fill="#162438",outline="#ffd581",width=3)
+    draw.text((margin_x+(x0+x1)//2,margin_y+(y0+y1)//2),str(index%4+1),
+              font=font(68),fill="#fff3d7",anchor="mm")
+    for x,y in centers:
+        x+=margin_x
+        y+=margin_y
+        draw.ellipse((x-28,y-28,x+28,y+28),fill="#142536",outline="#c9eee8",width=4)
+        draw.polygon(((x,y-15),(x+11,y-7),(x+8,y+7),(x,y+14),(x-8,y+7),(x-11,y-7)),
+                     fill="#c9eee8")
+    return overlay
+
+
+def card_composite(index, mode, name=None):
+    overlay=card_overlay(index,mode,name)
+    composition=Image.new("RGBA",overlay.size)
+    composition.paste(card_art(index),MARGIN)
+    composition.alpha_composite(overlay)
+    return composition
+
+
+def image_card(index):
+    # TTS card sheets stay inside the card quad. Keep the table geometry as the reference.
+    matte=Image.new("RGB",(CARD_SIZE[0]+2*MARGIN[0],CARD_SIZE[1]+2*MARGIN[1]),"#101b29")
+    card=card_composite(index,"table")
+    matte.paste(card,(0,0),card)
+    return matte.resize(CARD_SIZE,Image.Resampling.LANCZOS)
 
 
 def ui():

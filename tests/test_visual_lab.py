@@ -27,3 +27,21 @@ class VisualLab(unittest.TestCase):
                 self.assertEqual(face.size,(1920,2560))
             with self.assertRaises(FileExistsError):
                 visual_lab.build(out)
+
+    def test_card_overlays_cross_edges_and_share_badge_axis(self):
+        x,y=visual_lab.MARGIN
+        for index in range(3):
+            for mode in ("table","hand"):
+                box,circles=visual_lab.badge_layout(index,mode)
+                self.assertEqual(len(circles),index+1)
+                self.assertEqual(box[1]+box[3],min(b for a,b in circles)+max(b for a,b in circles))
+                overlay=visual_lab.card_overlay(index,mode,"La última vigilia del invierno")
+                alpha=overlay.getchannel("A")
+                self.assertTrue(alpha.crop((x,0,x+480,y)).getbbox())
+                self.assertTrue(alpha.crop((0,y,x,y+640)).getbbox())
+                self.assertTrue(alpha.crop((x+480,y,alpha.width,y+640)).getbbox())
+                if mode=="hand":
+                    self.assertIsNone(alpha.crop((0,y+190,alpha.width,alpha.height)).getbbox())
+            table,hand=(visual_lab.badge_layout(index,mode) for mode in ("table","hand"))
+            self.assertEqual(table[0][::2],hand[0][::2])
+            self.assertEqual([a for a,b in table[1]],[a for a,b in hand[1]])
