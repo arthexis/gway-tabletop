@@ -88,7 +88,7 @@ class ArtDeck(unittest.TestCase):
         upgrade.run(src, dst, apply=plan, **args)
         self.assertEqual(upgrade.run(src, dst, verify_plan=plan, **args)["status"], "verified")
         self.assertEqual(src.read_bytes(), raw)
-        self.assertEqual(dst.read_bytes(), raw.replace(old.as_uri().encode(), new.as_uri().encode()))
+        self.assertEqual(dst.read_bytes(), raw.replace(old.resolve().as_uri().encode(), new.resolve().as_uri().encode()))
         self.assertEqual(upgrade.run(src, dst, compare=True)["changed"], ["deck_definitions"])
         with self.assertRaises(FileExistsError):
             art.build(new, self.archive, self.csv, count=2)
