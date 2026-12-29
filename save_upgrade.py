@@ -42,9 +42,9 @@ def parse(text):
         raise Stop("Invalid JSON.") from None
 
 
-def validate(table):
+def validate(table, *, keep_script=False):
     require(type(table) is dict and type(table.get("SaveName")) is str and table["SaveName"].strip()
-            and type(table.get("ObjectStates")) is list and type(table.get("LuaScript")) is str
+            and type(table.get("ObjectStates")) is list and type(table.get("LuaScript", "")) is str
             and type(table.get("LuaScriptState", "")) is str and type(table.get("XmlUI", "")) is str,
             "Expected a named JSON table with Global Lua.")
     ids = set()
@@ -66,7 +66,9 @@ def validate(table):
 
     for obj in table["ObjectStates"]:
         check(obj)
-    sha = digest(table["LuaScript"].replace("\r\n", "\n").encode())
+    sha = digest(table.get("LuaScript", "").replace("\r\n", "\n").encode())
+    if keep_script:
+        return "preserved", sha
     mode = SOURCES.get(sha)
     require(mode in ("poker", "tomo") and mode in TARGETS, "Unknown or customized Global. Preserve the original.")
     state = table.get("LuaScriptState", "")
@@ -169,7 +171,54 @@ def publish(path, data, guard):
         staged.unlink(missing_ok=True)
 
 
-def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
+def compare_saves(source, output):
+    """Read-only, conservative comparison. Never emit user keys, GUIDs or values."""
+    require(source is not None and source.suffix.lower() == output.suffix.lower() == ".json",
+            "Select two saved JSON files.")
+    before, after = read_file(source), read_file(output)
+    left, right = (parse(data.decode("utf-8-sig")) for data in (before, after))
+    for table in (left, right):
+        validate(table, keep_script=True)
+    changes = set()
+    categories = {"Hands": "hands", "Turns": "turns", "LuaScriptState": "script_state",
+                  "LuaScript": "scripts", "XmlUI": "ui", "Transform": "poses",
+                  "GUID": "identity", "DeckIDs": "decks", "CardID": "decks",
+                  "CustomDeck": "deck_definitions", "CustomImage": "image_definitions",
+                  "ContainedObjects": "containers", "ChildObjects": "children",
+                  "States": "object_states", "ObjectStates": "objects"}
+
+    def diff(a, b, category="other"):
+        if type(a) is not type(b):
+            changes.add(category)
+        elif isinstance(a, dict):
+            for key in a.keys() | b.keys():
+                kind = categories.get(key, category)
+                if key not in a or key not in b:
+                    changes.add(kind)
+                else:
+                    diff(a[key], b[key], kind)
+        elif isinstance(a, list):
+            if len(a) != len(b):
+                changes.add(category)
+            for x, y in zip(a, b):
+                diff(x, y, category)
+        elif a != b:
+            changes.add(category)
+
+    diff(left, right)
+    require(read_file(source) == before and read_file(output) == after,
+            "Save changed during comparison.")
+    return dict(status="different" if changes else "equivalent",
+                byte_identical=before == after, changed=sorted(changes))
+
+
+def run(source, output, *, apply=None, check=False, rollback=None, assets=None,
+        keep_script=False, compare=False):
+    if compare:
+        require(not any((apply is not None, check, rollback is not None, assets, keep_script)),
+                "Compare takes only --save and --output.")
+        return compare_saves(source, output)
+    require(not (keep_script and rollback is not None), "Use rollback without upgrade flags.")
     require(output.suffix.lower() == ".json" and output.parent.is_dir()
             and not output.is_symlink(), "Choose a fresh JSON slot in an existing folder.")
     history = Path.home() / ".gway-tabletop" / "save-history"
@@ -186,20 +235,19 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
     require(rollback is None or rollback == fingerprint, "Backup digest mismatch.")
     text = raw.decode("utf-8-sig")
     table = parse(text)
-    mode, current = validate(table)
-    revision, _, target_sha = TARGETS[mode]
+    preserve = keep_script or rollback is not None
+    mode, current = validate(table, keep_script=preserve)
+    revision, target_sha = None, current
     patches, resources = {}, {}
-    if rollback is None:
+    if not preserve:
+        revision, _, target_sha = TARGETS[mode]
         target = pinned(mode)
         require(digest(target.encode()) == target_sha and target.strip(), "Invalid pinned script.")
         if current != target_sha:
             patches[("LuaScript",)] = target
-        if assets:
-            from save_assets import replacements
-            resources = replacements(table, assets, patches, read_file, parse)
-    else:
-        target_sha = current
-        revision = matching_commit(mode, current)
+    if assets:
+        from save_assets import replacements
+        resources = replacements(table, assets, patches, read_file, parse)
     if patches:
         updated = rewrite(text, patches)
         for keys, new in patches.items():
@@ -207,14 +255,14 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
             for key in keys[:-1]:
                 obj = obj[key]
             obj[keys[-1]] = new
-        require(parse(updated) == table and validate(table) == (mode, target_sha),
+        require(parse(updated) == table and validate(table, keep_script=preserve) == (mode, target_sha),
                 "Verification failed. No migration.")
         candidate = (BOM if raw.startswith(BOM) else b"") + updated.encode()
     else:
         candidate = raw
     require(len(candidate) <= LIMIT, "Updated save exceeds size limit.")
     token = digest(json.dumps([fingerprint, digest(candidate), revision, str(source.resolve()),
-                               str(output.resolve()), rollback,
+                               str(output.resolve()), rollback, keep_script,
                                sorted(resources.values())]).encode())
 
     def guard():
@@ -227,12 +275,14 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
         changes.append("Replace Global Lua with the reviewed same-game version.")
         if revision == "6291bd227c3b5aabd14b39cc79bf893581935950":
             changes.append("Poker bridge access resets on seat or connection changes.")
+    if keep_script:
+        changes.append("Preserve every script and serialized state without executing them.")
     if resources:
         changes.append("Use pinned local PNGs. Keep the original card IDs and layout.")
     if rollback:
         changes.append("Restore the complete original JSON into a new slot.")
     result = dict(mode=mode, changes=changes,
-                  source_commit=matching_commit(mode, current), source_lua=current,
+                  source_commit=None if preserve else matching_commit(mode, current), source_lua=current,
                   target_commit=revision, target_lua=target_sha, backup_id=fingerprint,
                   preserved="all_other_saved_fields", mode_change=False,
                   global_changed=("LuaScript",) in patches, image_references=len(patches)
@@ -241,7 +291,7 @@ def run(source, output, *, apply=None, check=False, rollback=None, assets=None):
         guard()
         result["status"] = ("absent" if not os.path.lexists(output) else
                             "verified" if read_file(output) == candidate else "different")
-    elif not patches and rollback is None:
+    elif not patches and not preserve:
         result.update(status="already_current", reload="none")
     elif apply is None:
         guard()
@@ -264,7 +314,10 @@ def main(argv=None):
     src.add_argument("--rollback", help="Recover an exact backup into a new slot")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--assets", type=Path, help="Optional local image manifest")
+    parser.add_argument("--keep-script", action="store_true",
+                        help="Make a checkpoint or update images without changing any script")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--compare", action="store_true", help="Report only changed field categories")
     action.add_argument("--apply", metavar="PLAN")
     action.add_argument("--check", action="store_true")
     action.add_argument("--dry-run", action="store_true", help="Preview only (default)")
