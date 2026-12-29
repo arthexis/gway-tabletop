@@ -281,3 +281,50 @@ class Upgrade(unittest.TestCase):
                 self.run_copy(verify_plan=view["plan"], keep_script=True, **flags)
         with self.assertRaises(app.Stop):
             self.run_copy(verify_plan=view["plan"])
+
+    def test_hand_round_trip_diagnostic(self):
+        data = json.loads(self.raw)
+        rows = data["Hands"]["HandTransforms"] = [
+            {"GUID": f"aaa00{i}", "Color": f"synthetic{i}", "Transform": {"posY": 3.571}}
+            for i in range(6)]
+        self.source.write_text(json.dumps(data))
+        view = self.run_copy()
+        self.run_copy(apply=view["plan"])
+        result = self.run_copy(compare=True, geometry=True)
+        self.assertEqual(result["changed"], ["scripts"])
+        self.assertEqual(result["position_diagnostics"], [])
+        # Synthetic post-load drift, no raw physical save or player data.
+        self.source.write_bytes(self.dest.read_bytes())
+        data["LuaScript"] = self.target
+        for row in rows:
+            row["Transform"]["posY"] = 4.940
+        self.dest.write_text(json.dumps(data))
+        before = self.source.read_bytes(), self.dest.read_bytes()
+        args = ["--save", str(self.source), "--output", str(self.dest), "--compare", "--geometry"]
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as ex:
+            app.main(args)
+        self.assertEqual(ex.exception.code, 2)
+        self.assertEqual(json.loads(out.getvalue()),
+                         dict(status="different", changed=["poses"], byte_identical=False,
+                              position_diagnostics=["hand_position_y"]))
+        self.assertEqual(before, (self.source.read_bytes(), self.dest.read_bytes()))
+        self.assertNotIn("position_diagnostics", self.run_copy(compare=True))
+        with self.assertRaises(app.Stop):
+            self.run_copy(geometry=True)
+
+    def test_geometry_never_waives_small_changes_or_guesses_identity(self):
+        data = json.loads(self.raw)
+        self.source.write_text(json.dumps(data))
+        hand = data["Hands"]["HandTransforms"][0]
+        hand["Position"]["y"] = 1.000000000001
+        data["ObjectStates"][0]["Transform"]["posX"] = 99
+        data["ObjectStates"].reverse()
+        self.dest.write_text(json.dumps(data))
+        result = self.run_copy(compare=True, geometry=True)
+        self.assertEqual(result["status"], "different")
+        self.assertEqual(result["position_diagnostics"], ["hand_position_y", "object_position_x"])
+        hand["Color"] = "other"
+        data["ObjectStates"].pop()
+        self.dest.write_text(json.dumps(data))
+        self.assertEqual(self.run_copy(compare=True, geometry=True)["position_diagnostics"],
+                         ["hand_unresolved", "object_unresolved"])
