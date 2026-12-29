@@ -13,7 +13,7 @@ VERSION = "2025-03-26"
 MAX_FRAME = 32768
 # Private observations require the same admission as mutations.
 TOOLS = {
-    "table_plan": ("table_plan", "Read the local host's short-lived lab selection, zone counts and allowed operation."),
+    "table_plan": ("table_plan", "Read a short-lived host choice, allowed actions and effects. No hand contents."),
     "table_commit": ("table_commit", "Commit one host-prepared lab operation. Stop on uncertain results."),
     "events_since": ("events", "Resume poker events after a snapshot revision. Refresh snapshot on a gap."),
     "editor_probe": ("editor_probe", "Check editor response independently from Lua. Returns no script contents."),
@@ -128,15 +128,33 @@ def mapping(value, key, sanitize):
 def sanitize(name, data):
     require(type(data) is dict)
     if name == "table_plan":
-        require(data["adapter"] == "lab_v1" and data["bound"] is True
-                and data["audience"] == "public" and data["operation"] in ("inspect", "join"))
+        adapter, op = data["adapter"], data["operation"]
+        effects = {
+            "inspect": "observe", "join": "ordered_pile", "move": "center",
+            "rotate": "yaw_plus_90", "deposit": "empty_zone", "extract": "top_to_center",
+            "play": "reveal_to_center", "focus": "host_overlay", "notify": "host_message",
+            "cruzar": "cross_one_visible_material",
+        }
+        allowed = {"lab_v1": ("inspect", "join"), "lab_v2": set(effects) - {"cruzar"},
+                   "tomo_v1": ("cruzar",)}
+        require(op in allowed[adapter] and data["bound"] is True and data["audience"] == "public")
         require(type(data["selected"]) is int and 1 <= data["selected"] <= 2)
         require(type(data["capacity"]) is int and data["capacity"] in (0, 16))
         members = {key: count(data["members"][key]) for key in ("Card", "Deck", "Figurine")}
         require(sum(members.values()) == count(data["occupied"]) <= data["capacity"])
-        return dict(adapter=data["adapter"], operation=data["operation"], bound=True,
-                    selected=data["selected"], occupied=data["occupied"], capacity=data["capacity"],
-                    audience=data["audience"], members=members)
+        out = dict(adapter=adapter, operation=op, bound=True, selected=data["selected"],
+                   occupied=data["occupied"], capacity=data["capacity"], audience="public",
+                   members=members)
+        if adapter == "lab_v1":
+            return out
+        require(data["selected"] == (2 if op == "join" else 1) or op == "inspect")
+        if adapter == "lab_v2":
+            require(type(data["completed"]) is int and 0 <= data["completed"] <= 1000000)
+            out["completed"] = data["completed"]
+        # Exactly the local actor's confirmed choice is legal. Do not reflect Lua text.
+        out.update(actions=[] if op == "inspect" else [op], preview=effects[op],
+                   reveals_card=op == "play")
+        return out
     if name == "table_commit":
         require(data["verified"] is True)
         return {"verified": True}
