@@ -76,6 +76,12 @@ def face(game, card=None):
     return image
 
 
+def native_deck(title, transform, decks, cards):
+    """Shared native TTS object for rulebooks and offline art-only editions."""
+    return dict(Name="Deck", Transform=transform, Nickname=title, CustomDeck=decks,
+                DeckIDs=[c["CardID"] for c in cards], ContainedObjects=cards)
+
+
 def build(game, folder):
     validate(game)
     folder = Path(folder).resolve()
@@ -101,8 +107,7 @@ def build(game, folder):
         cards.append(dict(Name="Card", Transform=transform, CardID=key*100+cell,
                           GMNotes=f"gway:game:{game['id']}:{card['id']}",
                           CustomDeck={str(key):decks[str(key)]}))
-    deck = dict(Name="Deck", Transform=transform, Nickname=game["title"], CustomDeck=decks,
-                DeckIDs=[c["CardID"] for c in cards], ContainedObjects=cards)
+    deck = native_deck(game["title"], transform, decks, cards)
     (folder/"Deck.json").write_text(json.dumps(dict(ObjectStates=[deck])), encoding="utf-8")
     stamp = hashlib.sha256(json.dumps(game, sort_keys=True).encode()).hexdigest()
     code = Path(__file__).with_name("lua").joinpath("Custom.lua").read_text(encoding="utf-8")
