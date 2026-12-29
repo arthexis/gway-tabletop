@@ -255,6 +255,8 @@ deal occurred. Disable controls and confirm snapshot returns disabled.
 
 ## P3 GWay Remote provider
 
+See [the isolated action lab](LAB.md) for table_plan, table_commit and events_since (all require execute).
+
 See [generic table tools and capability audit](UTILITY.md) for the standalone utility adapter, host consent and limitations.
 
 See [owner-assisted save verification and Lua lifecycle](LIFECYCLE.md) for the five generic editor tools. Saving a new file remains a local TTS gesture.
@@ -278,7 +280,7 @@ Status pings Global and can succeed while table controls are disabled.
 
 ### Offline Windows smoke test
 
-From the checkout, run the following in PowerShell. It lists all 32 local
+From the checkout, run the following in PowerShell. It lists all 35 local
 names without contacting a game or registering anything.
 
 ```powershell

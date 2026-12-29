@@ -107,7 +107,9 @@ end
 -- Local test controls. Always opt in again after loading a save.
 local host, epoch, lastState, serial, receipts, history, view
 local events, handles, generation, scheduled, pending, lastHandles
+local boundHost
 local function resetControls(color)
+    boundHost=color and Player[color].steam_id
     host, epoch, lastState, serial, receipts, history = color, nil, nil, 0, {}, {}
     view = "player"
     events, handles, generation, scheduled, pending, lastHandles = {}, {}, {}, false, nil, {}
@@ -592,12 +594,20 @@ local function start(q,s)
     end
 end
 
+local function validHost()
+    return host and type(boundHost)=="string" and boundHost:match("^[1-9]%d+$")
+        and Player[host].host and Player[host].steam_id==boundHost
+end
+
 function onPlayerChangeColor()
-    if host and not Player[host].host then
+    if host then
         resetControls(nil)
         busy=false
     end
 end
+
+function onPlayerDisconnect() onPlayerChangeColor() end
+function onPlayerConnect() onPlayerChangeColor() end
 
 local function execute(q, sig, initial, reply)
     busy = true
@@ -626,7 +636,7 @@ local function execute(q, sig, initial, reply)
         if finished or session~=generation then return end
         local scanned, now = pcall(scan)
         if not scanned then return finish("check_table") end
-        if not host or not Player[host].host then return finish("disabled") end
+        if not validHost() then return finish("disabled") end
         if now and now.active==initial.active and previous==now.key then
             local success, result, failure = pcall(check,now)
             if not success then return finish("check_table") end
@@ -653,7 +663,7 @@ function onExternalMessage(q)
         sendExternalMessage({protocol=q.protocol,request_id=q.request_id,action=q.action,
                              result=result,error=err,revision=rev})
     end
-    if not host or not Player[host].host then return reply(nil,"disabled") end
+    if not validHost() then return reply(nil,"disabled") end
     if duel and q.action~="poker" and q.action~="exchange" then
         return reply(nil,"forbidden")
     end

@@ -3,7 +3,7 @@ local scene, menu, timers, frames = {}, {}, {}, {}
 function getObjects() return scene end
 function addContextMenuItem(name, fn) menu[name]=fn end
 function printToColor() end
-Player = {White={host=true}, Blue={host=false}}
+Player = {White={host=true,steam_id="12345"}, Blue={host=false}}
 Wait = {
     time=function(fn) table.insert(timers, fn) end,
     frames=function(fn) table.insert(frames, fn) end

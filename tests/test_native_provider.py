@@ -84,7 +84,7 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 return json.loads(result["content"][0]["text"])
 
             catalog = (await call("tools/list"))["tools"]
-            self.assertEqual(len(catalog), 32)
+            self.assertEqual(len(catalog), 35)
             sys.path.insert(0, str(installer.SOURCE/"native-contract"))
             self.addCleanup(sys.path.pop, 0)
             from gway_remote import native_node as node
@@ -96,7 +96,7 @@ class NativeProvider(unittest.IsolatedAsyncioTestCase):
                 return node.dispatch(root, "test-node", {**request, **changes})["result"]
             listing = remote()["providers"][0]["tools"]
             self.assertEqual(len(listing), len(catalog))
-            for tool in ("object_inspect","object_highlight","chat_announce","notebook_write","save_prepare","reload_request"):
+            for tool in ("table_plan","table_commit","events_since","object_inspect","object_highlight","chat_announce","notebook_write","save_prepare","reload_request"):
                 with self.assertRaises(node.NodeProviderError):
                     remote(operation="provider_read",provider="tabletop",tool=tool,arguments={})
             probe = next(t for t in catalog if t["name"]=="status")
