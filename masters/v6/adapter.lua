@@ -10,7 +10,7 @@ function A.queue(trace)
                     e.kind=='extract' and 'central' or 'tray'..e.seat,
                     to=e.kind=='deposit' and 'central' or
                     e.kind=='extract' and 'tray'..e.seat or 'bowl'..e.seat,
-                    seat=e.seat,key=e.revision..'/'..e.index..'/'..u})
+                    seat=e.seat,circle=e.circle,target=e.target,challenge=e.challenge,key=e.revision..'/'..e.index..'/'..u})
             end
         end
     end
@@ -36,7 +36,7 @@ function A.reconcile(q,bags)
     q.next=q.next+1
     return 'confirmed'
 end
-function A.step(q,bags,colors,checkpoint)
+function A.step(q,bags,colors,checkpoint,present)
     if q.pending then return 'reconcile' end
     local op=q.ops[q.next]
     if not op then return 'complete' end
@@ -58,7 +58,12 @@ function A.step(q,bags,colors,checkpoint)
         callback_function=function(obj)
             if once or q.pending~=guid or q.ops[q.next]~=op or obj.getGUID()~=guid then return end
             once=true
-            if not contains(dst,guid) then dst.putObject(obj) end
+            local function finish()
+                if q.pending==guid and q.ops[q.next]==op and not contains(dst,guid) then
+                    dst.putObject(obj)
+                end
+            end
+            if present and op.circle then present(obj,op,finish) else finish() end
         end})
     return 'pending'
 end

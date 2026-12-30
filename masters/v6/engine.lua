@@ -405,6 +405,10 @@ local function resolve(s,C,trace)
         s.challenge=s.challenge+1
         P[1].hit,P[2].hit=false,false
         emit('start')
+        for i,p in ipairs(P) do
+            record('defense',i,defense(i))
+            trace[#trace].temporary=math.min(defense(i),math.max(0,p.delta))
+        end
         local hits={0,0}
         while not s.winner and P[1].bag+P[2].bag>0 do
             s.seed=s.seed*48271%2147483647
@@ -412,6 +416,8 @@ local function resolve(s,C,trace)
             P[i].bag=P[i].bag-1
             hits[i]=hits[i]+1
             record('extract',i,1)
+            trace[#trace].target=3-i
+            trace[#trace].circle=hits[i]<=defense(3-i) and hits[i] or 0
             if hits[i]>defense(3-i) then hurt(3-i,i); break end
         end
         emit('end')

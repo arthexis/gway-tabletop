@@ -57,3 +57,21 @@ onLoad()
 assert(#tabs==2 and tabs[2].body=='edited')
 """, encoding="utf8")
         subprocess.run([sys.argv[1], str(path)], check=True)
+
+    import table_preview
+    if len(sys.argv)>2:
+        visual = table_preview.build(Path(sys.argv[2]).read_bytes(), source)
+    else:
+        with patch.object(scene, "compile_rules", return_value=[]), patch.object(
+                scene, "PIN", hashlib.sha256(b'[]').hexdigest()), patch.object(
+                table_preview, "compile_rules", return_value=cards):
+            visual = table_preview.build(b'', source)
+    objects = visual["ObjectStates"]
+    assert len({o["GUID"] for o in objects})==len(objects)
+    assert sum(o["Name"]=="ScriptingTrigger" for o in objects)==2
+    assert sum(o["Name"]=="Bag" for o in objects)==5
+    assert "Notes.addNotebookTab" in visual["LuaScript"]
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'visual.lua'
+        path.write_text(visual["LuaScript"], encoding="utf8")
+        subprocess.run([sys.argv[1], 'visual_test.lua', str(path)], check=True)

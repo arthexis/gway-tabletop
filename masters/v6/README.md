@@ -122,3 +122,35 @@ placePrivate without leaking reserve or hand identities. Discard the controller
 on checkpoint error. Recreate it from the durable snapshot. Do not serialize
 it to public Global state or trust client-supplied snapshots. The native book
 preview is independent of this host simulator.
+
+## Isolated invocation rehearsal
+
+    python3 table_preview.py /private/Tetrada-V5-lab.json /private/art.json /private/invocation-test.json
+
+Only use an untouched #45 source with the original ordered ID map and matching
+V6 art. Keep the generated JSON private. It embeds the full projected mechanics.
+This is a single rehearsal with four options from slots 001/050 and 002/086.
+Private inventory is simulated. Each seat has two loose issued objects beside
+its marked zone. White uses white pieces, Red uses black. Lift and drop one
+option, withdraw or replace before confirming on the correct supply bag.
+Both confirmations start same-frame reveal. The sample initializes reserve
+counts for this drill only. Do not interpret as a playable opening or use
+the script as a multiplayer security boundary. Loading a saved rehearsal
+pauses instead of reissuing token moves. Use the fresh original to repeat.
+
+The two finite supply bags stand in for bowls. Each extraction travels to
+the next circle (or overflow), then into a temporary collection bag. A filled
+marker remains until returns. Unextracted pieces stay central. This drill has
+24 cubes per supply, a fixture quantity only. No general V6 capacity inferred.
+On missing GUID or uncertain movement stop and inspect inventory. Full-game
+host reconciliation tests use separate simulated private ports.
+
+V5 historical UX evidence: 2,800 games per arm, simultaneous token peak
+701 in the per-challenge profile vs 248 with entry deposits. Round moves
+reached 251 and 230 respectively. Neither predicts V6. Measure V6 occupancy,
+queue stalls, and duration separately before sizing real supplies. Validate
+desktop circle alignment, legibility, alternate cues beyond color, focus,
+phase and wound feedback with two ordinary clients. Ask each to predict
+destination after a destruction batch, second draw replacement and extra
+challenge. Time rereads, waiting and errors. Pending full-play UI includes
+Archive ownership, counters, pending permissions and public replacement cues.
