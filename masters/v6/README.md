@@ -64,3 +64,31 @@ terminal ordering and target redirects before release. Host persistence,
 private seat UI, physical card/Archive sync, real bowl geometry, reload fault
 injection and two ordinary independent clients remain integration work. Never
 load this candidate into a live game. Existing MCP and art generator are unchanged.
+
+## Native rulebook preview
+
+Run from this folder with the private catalogue and a pristine #45 visual scene.
+
+    python3 scene.py /private/Tetrada-V5-lab.json /private/art.json /private/new-reading-copy.json
+
+The output must not exist. Keep local artwork paths in place. The generator
+embeds reglas.txt and projection/engine fingerprints. Its onLoad installs a
+public Grey Notebook tab once and preserves any conflicting tab. Test a new
+private slot only after approval. Open Notebook, check the title, rules, footer
+and absence of duplicates after reload. This preview installs only the book,
+not an active controller. Verify the 108 CardID to curator ID mapping separately.
+
+## Milestone 2 • solo after parity
+
+The host obtains M.decision(state, authenticatedSeat) once for each unlocked
+seat. Supply the detached view to either controller. Legal responses are unique
+subsets of candidates with cardinality in [minimum,maximum]. Collect both
+independently. Serialize through M.commit with host-bound revision and action ID.
+Do not send a bot state, deck, trace, opponent locks, seed or a host callback.
+The first planned offline policy follows the V5 laboratory poder ranking,
+descending printed power then resistance with independent seeded tie-breaking.
+Use the same public catalogue for humans. Later policies can swap in defense or
+synergy without changing the reducer. No network, MCP or LLM dependency.
+Gate activation on full game replay, parity under identical human decisions,
+seat swaps and invariant decisions when only hidden opponent data changes.
+Update the Notebook controls when solo mode actually ships.

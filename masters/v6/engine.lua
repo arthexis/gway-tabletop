@@ -73,6 +73,19 @@ function M.public(s)
     return view
 end
 
+-- Host calls after seat authentication. No revision or opponent lock timing.
+function M.decision(s,seat)
+    assert(seat==1 or seat==2)
+    local p=s.players[seat]
+    if s.winner or p.ready then return nil end
+    local v=M.public(s)
+    v.seat=seat
+    v.candidates=copy(s.phase=='opening' and p.reserve or p.hand)
+    v.minimum=#v.candidates==0 and 0 or 1
+    v.maximum=math.min(#v.candidates,s.phase=='opening' and 1 or p.slots)
+    return v
+end
+
 local function resolve(s,C,trace)
     local P=s.players
     local budget=10000
@@ -426,7 +439,11 @@ function M.commit(old,C,seat,revision,id,selection)
     local opening=s.phase=='opening'
     local zone=opening and p.reserve or p.hand
     assert(not p.ready and (opening or s.phase=='select'))
-    assert(#selection<=(opening and 1 or p.slots) and (#zone==0 or #selection>0))
+    local legal=assert(M.decision(s,seat))
+    assert(type(selection)=='table' and #selection<=legal.maximum and #selection>=legal.minimum)
+    for index in pairs(selection) do
+        assert(type(index)=='number' and index>=1 and index<=#selection and index%1==0)
+    end
     for _,k in ipairs(selection) do assert(count(zone,k)==1 and count(selection,k)==1) end
     p.ready=copy(selection)
     s.revision=revision+1

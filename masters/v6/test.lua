@@ -114,3 +114,17 @@ C[1].effects={rule('cause','resist',-1),rule('cause','power',2,nil,'rival')}
 s=scenario({1,77},{2})
 assert(s.players[1].bag==7 and s.players[2].bag==2)
 print('carry, replacement sensitivity, expiry, callbacks and reconciliation passed')
+
+local a=M.new(55,C.pin)
+local before=M.decision(a,2)
+assert(#before.candidates==9 and before.maximum==1)
+assert(not before.seed and not before.deck and not before.players[1].reserve)
+local b=commit(a,1,{a.players[1].reserve[1]})
+assert(M.decision(b,1)==nil)
+local after=M.decision(b,2)
+assert(not after.players[1].ready and not after.revision)
+assert(table.concat(before.candidates,',')==table.concat(after.candidates,','))
+after.candidates[1]=0
+assert(b.players[2].reserve[1]~=0)
+assert(not pcall(commit,b,2,{b.players[1].reserve[1]}))
+print('private decision boundary passed')

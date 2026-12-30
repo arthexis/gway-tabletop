@@ -23,3 +23,36 @@ if __name__ == '__main__':
         from compile import compile_rules
         cards = compile_rules(Path(sys.argv[2]).read_bytes())
     run(cards)
+
+    import scene
+    from unittest.mock import patch
+    ids = list(range(108))
+    source = {"ObjectStates": [{"DeckIDs": ids, "ContainedObjects": [
+        {"CardID": i} for i in ids]}]}
+    if len(sys.argv)>2:
+        script = scene.loader(Path(sys.argv[2]).read_bytes())
+    else:
+        import hashlib
+        with patch.object(scene, "compile_rules", return_value=[]), patch.object(
+                scene, "PIN", hashlib.sha256(b'[]').hexdigest()):
+            script = scene.loader(b'')
+    assert "LuaScript" not in source
+    staged = scene.prepare(source, script)
+    assert staged["ObjectStates"] == source["ObjectStates"]
+    for title in ("PREPARACIÓN", "TURNO", "BOLSA", "RESISTENCIA", "RETO", "HERIDAS",
+                  "ARCHIVO", "REEMPLAZOS", "FIN DE PARTIDA", "CONTROLES"):
+        assert title in script
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'scene.lua'
+        path.write_text(script + """
+local tabs={{title='private',color='Red'}}
+Notes={getNotebookTabs=function() return tabs end,
+       addNotebookTab=function(t) table.insert(tabs,t) end}
+onLoad()
+onLoad()
+assert(#tabs==2 and tabs[2].color=='Grey' and tabs[1].color=='Red')
+tabs[2].body='edited'
+onLoad()
+assert(#tabs==2 and tabs[2].body=='edited')
+""", encoding="utf8")
+        subprocess.run([sys.argv[1], str(path)], check=True)
