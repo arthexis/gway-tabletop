@@ -92,3 +92,13 @@ synergy without changing the reducer. No network, MCP or LLM dependency.
 Gate activation on full game replay, parity under identical human decisions,
 seat swaps and invariant decisions when only hidden opponent data changes.
 Update the Notebook controls when solo mode actually ships.
+
+### Author decision needed • 062
+
+The pinned private test exercises 107 distinct trigger/replacement sources
+over 100 seeds. Hals 062 still matches a direct two-wound intent while low.
+The normal challenge emits one. If a replacement doubles it, the one-per-event
+rule prevents a second replacement by Hals. No independent two-wound source
+was found. Keep the clause and single replacement until the author decides
+whether to provide a direct double intent or define a separate timing window.
+Coverage is per source, not proof of each branch.

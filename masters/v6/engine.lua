@@ -206,15 +206,20 @@ local function resolve(s,C,trace)
         table.sort(t,function(a,b) return a.id<b.id end)
         for _,v in ipairs(t) do
             if not s.winner and count(P[v.owner].board,v.id)>0 then
-                local x=matching('target_replace',{actor=v.owner,source=i,card=v.id,random=random})[1]
-                if x and not used[x.k] then
+                local x
+                for _,option in ipairs(matching('target_replace',{
+                    actor=v.owner,source=i,card=v.id,random=random})) do
+                    if not used[option.k] then x=option; break end
+                end
+                if x then
+                    record('replace',x.i,x.k)
                     used[x.k]=true
                     local a=x.r.act
                     if a=='cancel_power' then power(x.i,x.n); v=nil
-                    elseif a=='instead_hurt' then hurt(x.i,nil); v=nil
+                    elseif a=='instead_hurt' then add(rewards,{hurt=true,seat=x.i}); v=nil
                     elseif a=='shield_destroy_draw' then
                         v={owner=x.i,id=x.k}
-                        add(rewards,x.i)
+                        add(rewards,{seat=x.i})
                     else
                         assert(a=='redirect_destroy')
                         local opts={}
@@ -233,7 +238,9 @@ local function resolve(s,C,trace)
             end
         end
         for _,v in ipairs(gone) do emit('destroyed',{actor=v.owner,card=v.id,removed=v.id}) end
-        for _,j in ipairs(rewards) do draw(j,1) end
+        for _,reward in ipairs(rewards) do
+            if reward.hurt then hurt(reward.seat,nil) else draw(reward.seat,1) end
+        end
     end
     draw=function(i,n)
         if s.winner or n<=0 then return end
@@ -271,7 +278,7 @@ local function resolve(s,C,trace)
         -- Excess is a separate terminal event after a doubled wound.
         if n>#p.reserve and not x then
             for _,r in ipairs(matching('wound_replace',{actor=i,n=n})) do
-                if r.r.act=='save_last' then x=r end
+                if r.r.act=='save_last' then x=r; record('replace',r.i,r.k) end
             end
         end
         if x then

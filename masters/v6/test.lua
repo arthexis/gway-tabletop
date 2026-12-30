@@ -41,6 +41,7 @@ for k=1,108 do
     assert(t[1].kind=='deposit' and t[1].n==C[k].power)
     M.check(s)
 end
+local seen={}
 for seed=1,100 do
     local s=opening(seed)
     for turn=1,30 do
@@ -49,12 +50,27 @@ for seed=1,100 do
             local p=s.players[i]
             local ids={}
             for j=1,math.min(p.slots,#p.hand) do ids[j]=p.hand[j] end
-            s=commit(s,i,ids)
+            local events
+            s,events=commit(s,i,ids)
+            for _,e in ipairs(events) do
+                if e.kind=='trigger' or e.kind=='replace' then seen[e.n]=true end
+            end
         end
     end
 end
 print('108 isolated entries and 100 seeded runs passed')
 
+if C[1].id then
+    local missing={}
+    for k=1,108 do if not seen[k] then table.insert(missing,k) end end
+    print("IDs without a trigger/replacement receipt: "..table.concat(missing,","))
+    assert(C[62].effects[1].match==2 and C[62].effects[1].n==1)
+    assert(C[104].effects[1].act=='save_last')
+    assert(C[79].power==8 and C[79].rating==-2)
+    for _,c in ipairs(C) do
+        for _,r in ipairs(c.effects) do assert(r.ev~='shield') end
+    end
+end
 local A=dofile('adapter.lua')
 local bags={}
 for _,name in ipairs({'bowl1','central','tray1'}) do
