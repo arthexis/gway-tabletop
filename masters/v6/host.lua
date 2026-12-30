@@ -57,6 +57,7 @@ return function(M,A,C,io)
         verify()
         return M.decision(state.game,i)
     end
+    function H.zones() return project(state.game) end
     function H.public()
         if not complete() then return {phase='resolving'} end
         verify()
@@ -98,7 +99,7 @@ return function(M,A,C,io)
             return result
         end
         if complete() then verify(); return 'ready' end
-        return A.step(q,io.bags,io.colors,function() save(state); return true end)
+        return A.step(q,io.bags,io.colors,function() save(state); return true end,io.present)
     end
     return H
 end

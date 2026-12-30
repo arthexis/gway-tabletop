@@ -184,3 +184,41 @@ Do not award a win for a stall or refill the bag. Surface empty challenges,
 show remaining resistance and time selection, individual extractions and
 replacements separately in human testing. Pending full-game signals include
 new Dagas, draws, discards, wounds, pending challenges and out-of-stock faults.
+
+## Integrated 108-card Global preview
+
+    python3 full.py /private/Tetrada-V6-lab.json /private/art.json /private/Full.json
+
+Use only an ordered manifest-verified V6 art scene. The private package contains
+a separate non-scripted gallery and a scripted experiment. prepare_local.py
+binds the relative atlas URLs to local paths and creates one new file exclusively.
+Do not move assets afterward. Never publish this package, host the art or send
+a game save to an opponent. The Global contains the rules, the save carries
+the private state, and host inspection can reveal both hands.
+
+The integrated preview requires distinct White and Red identities. It cannot
+run as a one-person bot or shared-account hotseat. A local-only asset pack is
+suitable for solo gallery inspection. Online two-client art needs a separately
+approved asset route. The preview uses custom protected rows instead of native
+hands, finite supply bags instead of open bowls, a central bag and two staging
+bags. There are 420 pieces per seat for testing. This is not a rule or a
+guaranteed upper bound. A missing piece stops play. Verify platform object
+budget, frame times, resting heights, re-stacking, line visibility, zone depth,
+screen readability and seat changes before acceptance.
+
+Two seats start by pressing a supply button. Choose from the nine candidates
+by dropping into the marked area, then confirm. Withdraw before locking by
+moving outside. Both selections resolve in the same host tick. On later
+turns the same gesture stages physical plays. Projected card locations show
+the final result of the reducer before individual token movements. Per-effect
+intermediate card animation is pending. Await bag confirmation per GUID.
+Saving uses Global onSave; it does not force disk writes. After reload the
+controller checks identity and snapshot, and pauses on uncertain transfers.
+A saved pending GUID already at destination is acknowledged without replay.
+An unsaved crash cannot be recovered from memory. Check the last saved
+snapshot before resuming. No public bridge registration.
+
+full_test.lua invokes the assembled Global against deterministic fake objects,
+simulates both seats, reloads after each first commit, completes a game and
+revokes visibility on seat change. The offline harness substitutes JSON
+decoding and native callbacks. It is not evidence of physical TTS acceptance.

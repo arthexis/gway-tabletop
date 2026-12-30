@@ -75,3 +75,22 @@ assert(#tabs==2 and tabs[2].body=='edited')
         path = Path(folder)/'visual.lua'
         path.write_text(visual["LuaScript"], encoding="utf8")
         subprocess.run([sys.argv[1], 'visual_test.lua', str(path)], check=True)
+
+    import full
+    if len(sys.argv)>2:
+        game=full.assemble(Path(sys.argv[2]).read_bytes(), source)
+    else:
+        for i,c in enumerate(cards):
+            c.update(id=str(i+1),name='Lab',effect_text='',symbols=[],resistance=0)
+        with patch.object(scene, 'compile_rules',return_value=[]), patch.object(
+                scene,'PIN',hashlib.sha256(b'[]').hexdigest()), patch.object(
+                table_preview,'compile_rules',return_value=cards), patch.object(
+                full.json,'loads',return_value={'cards':cards}):
+            game=full.assemble(b'',source)
+    assert sum(o['Name']=='Card' for o in game['ObjectStates'])==108
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/'global.lua'
+        path.write_text(game['LuaScript'], encoding='utf8')
+        data=Path(folder)/'cards.lua'
+        data.write_text('return '+lua(cards), encoding='utf8')
+        subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data)],check=True)

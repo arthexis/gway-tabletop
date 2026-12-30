@@ -1,0 +1,105 @@
+local C=dofile(arg[2])
+local index=0
+local function clone(t)
+    if type(t)~='table' then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=clone(v) end
+    return out
+end
+JSON={encode=clone,decode=function(x)
+    if type(x)=='table' then return clone(x) end
+    index=index+1
+    if index==1 then return C end
+    if index==2 then local ids={};for k=1,108 do ids[k]=k end;return ids end
+    return {}
+end}
+local tabs={}
+Notes={getNotebookTabs=function() return tabs end,addNotebookTab=function(t) table.insert(tabs,t) end}
+local pending={}
+local function settle()
+    local steps=0
+    while #pending>0 do
+        table.remove(pending,1)()
+        steps=steps+1
+        assert(steps<20000)
+    end
+end
+Wait={frames=function(fn) table.insert(pending,fn) end,
+    condition=function(yes,test,_,no) table.insert(pending,function() if test() then yes() else no() end end) end}
+Player={White={seated=true,steam_id='one'},Red={seated=true,steam_id='two'}}
+Global={setVectorLines=function(t) assert(#t>=2) end}
+local objects={}
+function getObjectFromGUID(id) return objects[id] end
+local function item(g)
+    local o={rows={},is_face_down=true}
+    objects[g]=o
+    o.getGUID=function() return g end
+    o.getData=function() return {CardID=tonumber(g:sub(3),16)} end
+    o.setScale=function() end
+    o.setPosition=function(v) o.p={x=v[1],y=v[2],z=v[3]} end
+    o.setPositionSmooth=o.setPosition
+    o.getPosition=function() return o.p end
+    o.setRotation=function(v) o.is_face_down=v[3]==180 end
+    o.setInvisibleTo=function(t) o.hidden=t end
+    o.setLock=function(v) o.locked=v end
+    o.setDescription=function() end
+    o.createButton=function() end
+    o.getObjects=function() return o.rows end
+    o.putObject=function(x) table.insert(o.rows,{guid=x.getGUID()}) end
+    o.takeObject=function(a)
+        for i,v in ipairs(o.rows) do
+            if v.guid==a.guid then table.remove(o.rows,i);a.callback_function(item(v.guid));return end
+        end
+        error('missing token')
+    end
+    o.setPosition({0,0,0})
+    return o
+end
+local function card(k) return objects[string.format('f0%04x',k)] end
+for i=1,108 do item(string.format('f0%04x',i)) end
+item('ab0000')
+for i=1,2 do
+    local bag=item('ab000'..i)
+    item('ac000'..i)
+    for n=0,419 do table.insert(bag.rows,{guid=string.format('b%d%04x',i,n)}) end
+end
+local raw
+local function reload()
+    index=0
+    dofile(arg[1])
+    onLoad(raw)
+    settle()
+    assert(#tabs==1)
+end
+math.random=function() return 91 end
+reload()
+confirm(objects.ab0001,'White')
+settle()
+local rounds=0
+for turn=1,60 do
+    if onSave().state.game.winner then break end
+    for i,color in ipairs({'White','Red'}) do
+        local data=onSave().state.game
+        local p=data.players[i]
+        local zone=data.phase=='opening' and p.reserve or p.hand
+        for j=1,math.min(p.slots,#zone) do
+            local o=card(zone[j])
+            assert(o.interactable and #o.hidden==11 and not o.is_face_down)
+            o.setPosition({(j-1)*1.5,1,i==1 and -8 or 8})
+            onObjectDrop(color,o)
+            settle()
+            assert(o.is_face_down)
+        end
+        confirm(objects['ab000'..i],color)
+        settle()
+        raw=onSave()
+        assert(raw.state.game.revision==data.revision+1)
+        if i==1 then reload() end
+    end
+    rounds=turn
+end
+assert(onSave().state.game.winner)
+Player.White.steam_id='stranger'
+onPlayerChangeColor()
+for k=1,108 do assert(#card(k).hidden==12 and not card(k).interactable) end
+print('full Global: terminal, private selections, seat change, reload',rounds)

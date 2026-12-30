@@ -2,15 +2,19 @@
 -- The engine determines colour. The driver chooses a matching GUID, never re-rolls.
 local A={}
 function A.queue(trace)
-    local q={ops={},next=1}
+    local q={ops={},next=1,defense={},hits={0,0}}
     for _,e in ipairs(trace) do
+        if e.kind=='defense' then
+            q.defense[e.challenge]={q.defense[e.challenge] and q.defense[e.challenge][1],e}
+            q.defense[e.challenge][e.seat]=e
+        end
         if e.kind=='deposit' or e.kind=='extract' or e.kind=='return' then
             for u=1,e.n do
                 table.insert(q.ops,{from=e.kind=='deposit' and 'bowl'..e.seat or
                     e.kind=='extract' and 'central' or 'tray'..e.seat,
                     to=e.kind=='deposit' and 'central' or
                     e.kind=='extract' and 'tray'..e.seat or 'bowl'..e.seat,
-                    seat=e.seat,circle=e.circle,target=e.target,challenge=e.challenge,key=e.revision..'/'..e.index..'/'..u})
+                    kind=e.kind,seat=e.seat,circle=e.circle,target=e.target,challenge=e.challenge,key=e.revision..'/'..e.index..'/'..u})
             end
         end
     end
@@ -32,6 +36,8 @@ function A.reconcile(q,bags)
         end
     end
     if at~=op.to then return 'uncertain' end
+    if op.kind=='extract' and op.circle and op.circle>0 then q.hits[op.target]=op.circle end
+    if op.kind=='return' then q.hits={0,0} end
     q.pending=nil
     q.next=q.next+1
     return 'confirmed'
