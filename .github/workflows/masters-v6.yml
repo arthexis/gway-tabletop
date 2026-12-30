@@ -1,0 +1,14 @@
+name: Masters V6
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y lua5.2
+      - run: python3 test.py lua5.2
+        working-directory: masters/v6
