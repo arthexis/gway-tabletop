@@ -160,7 +160,7 @@ Archive ownership, counters, pending permissions and public replacement cues.
 Private JSON SHA256 034833cd326f6ddb5dd385e24ca57a6ab5b34c2deedc01d2c71494959d40946f.
 Private CSV SHA256 365ae934643c8ef717c9bb776087bf19adcb46e030d0e049cbabcc3ad4618f57.
 
-    python3 parity.py lua5.2 /private/Tetrada-V6-Laboratorio.zip
+    python3 parity.py lua5.2 /private/Tetrada-V6-Laboratorio-cierre.zip /private/Tetrada-V6-Paridad-cierre.jsonl.gz /private/Masters-V6-Privado.zip
 
 The lab ZIP is hash pinned. Read it as data only. Of 11 traces, five belong
 to the requested reference. Exclude all six sensitivity cases. Feed identical
@@ -172,11 +172,32 @@ of randomness. Never supply C.replay in a live host. For wound replacements
 source, old, new and parent_id carry source ID, transformation and logical
 intent key. Seat indices are 1/2 in Lua vs 0/1 in Python.
 
-The strict comparison currently fails v6_max at normalized event 393. The
-reference emits terminal at raw event 744, then extracts three tokens at
-747–749. Lua declines post-terminal draws. Keep the discrepancy visible
-until the reference disposition is confirmed. The other four reference
-cases match. This private gate is separate from synthetic CI.
+The corrected reference matches 2,641 ordered normalized events on each
+path: v6_max 392, v6_duncanson 593, v6_43_AB 716 (censored, no winner),
+v6_43_BA 642 and artemisia_hals 298. The runner checks winner, remaining
+bag, hand sizes, board sizes and wound reserves. In v6_max, terminal 744
+precedes any extraction in challenge 729. Check both Lua-only final defense
+snapshots separately against the final lab shield counts before comparing
+the two zero returns. Require bag [7,2] and winner A. The raw streams differ.
+
+Execute the engine directly and the pinned private ZIP Global with mocked
+TTS objects, JSON decode, identical deterministic input tapes, button/drop
+callbacks and reloads after the first submission. The test appends a local
+module return only in temporary test code. The package stays byte-identical.
+The private gate is separate from public synthetic CI.
+
+### Physical acceptance after explicit authorization
+
+1. Prepare the gallery and table in separate new slots with local assets.
+   Check atlas, back, native Notebook and slot identity offline first.
+2. Before gestures, verify both ordinary distinct White and Red clients can
+   load every resource by an approved private route. Local paths alone are
+   insufficient. No shared team, host inspection or GM view as privacy proof.
+3. Withdraw and replace a selection, confirm once, save a disposable copy
+   and reload it. Check the other seat sees no face or metadata until reveal.
+4. Check printed and temporary circles, overflow, returns, carry and a
+   pending-token reload. Require one outcome, no token issued twice and
+   no extra extraction at terminal. Keep all original saves untouched.
 
 V6 report: 32.39% censored and 75.14% challenges exhausted the bag.
 The observed peak of 410 is neither a cap nor a reserve prescription.

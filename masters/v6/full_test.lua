@@ -1,4 +1,8 @@
-local C=dofile(arg[2])
+local C,fixture,cardids,labels=dofile(arg[2])
+local bind,check
+if fixture then
+    bind,check=assert(loadfile('parity.lua'))(C,fixture)
+end
 local index=0
 local function clone(t)
     if type(t)~='table' then return t end
@@ -10,6 +14,7 @@ JSON={encode=clone,decode=function(x)
     if type(x)=='table' then return clone(x) end
     index=index+1
     if index==1 then return C end
+    if cardids then return index==2 and cardids or labels end
     if index==2 then local ids={};for k=1,108 do ids[k]=k end;return ids end
     return {}
 end}
@@ -34,7 +39,7 @@ local function item(g)
     local o={rows={},is_face_down=true}
     objects[g]=o
     o.getGUID=function() return g end
-    o.getData=function() return {CardID=tonumber(g:sub(3),16)} end
+    o.getData=function() return {CardID=cardids and cardids[tonumber(g:sub(3),16)] or tonumber(g:sub(3),16)} end
     o.setScale=function() end
     o.setPosition=function(v) o.p={x=v[1],y=v[2],z=v[3]} end
     o.setPositionSmooth=o.setPosition
@@ -66,7 +71,8 @@ end
 local raw
 local function reload()
     index=0
-    dofile(arg[1])
+    local M=dofile(arg[1])
+    if fixture then bind(M) end
     onLoad(raw)
     settle()
     assert(#tabs==1)
@@ -76,12 +82,13 @@ reload()
 confirm(objects.ab0001,'White')
 settle()
 local rounds=0
-for turn=1,60 do
+for turn=1,fixture and #fixture.commits/2 or 60 do
     if onSave().state.game.winner then break end
     for i,color in ipairs({'White','Red'}) do
         local data=onSave().state.game
         local p=data.players[i]
         local zone=data.phase=='opening' and p.reserve or p.hand
+        if fixture then zone=fixture.commits[2*(turn-1)+i][2] end
         for j=1,math.min(p.slots,#zone) do
             local o=card(zone[j])
             assert(o.interactable and #o.hidden==11 and not o.is_face_down)
@@ -98,8 +105,8 @@ for turn=1,60 do
     end
     rounds=turn
 end
-assert(onSave().state.game.winner)
+if fixture then check(onSave().state.game,'Global') else assert(onSave().state.game.winner) end
 Player.White.steam_id='stranger'
 onPlayerChangeColor()
 for k=1,108 do assert(#card(k).hidden==12 and not card(k).interactable) end
-print('full Global: terminal, private selections, seat change, reload',rounds)
+print('full Global: finish, private selections, seat change, reload',rounds)

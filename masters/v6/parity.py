@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,9 @@ from pathlib import Path
 from compile import compile_rules, CSV_PIN
 from test import lua
 
-ZIP_PIN = '64e47c383dc7ae35f2187983f2852672f46db2b69c86e0adf35bffbae6bd6bc2'
+ZIP_PIN = '176544ac80954af69fe4c90d8c7c27fa66f33a32b0ff801d3d0a712430b8cc6f'
+TRACE_PIN = '841aa1e81c75ee529a1fa3a2448b42105735b5aaab7d9709768e33239d630fae'
+PACKAGE_PIN = '41323274c2d1b93c36226108c1b856aae21195950062737e34a24778f3ebf0be'
 
 
 def fixture(r):
@@ -55,26 +58,55 @@ def fixture(r):
             expected.append(['replace',i,e['source']])
         elif kind == 'effect':
             expected.append(['trigger',i,e['source']])
-    return dict(deck=deck,tape=tape,expected=expected,commits=commits)
+    last=r['events'][-1]['state']
+    terminal=0
+    if r['example']=='v6_max':
+        by_id={e['id']:e for e in r['events']}
+        assert by_id[744]['event']=='terminal' and by_id[744]['winner']==0
+        assert by_id[746]['result']=='terminal_before_draw'
+        assert by_id[747]['amount']==[0,0] and last['bag']==[7,2]
+        assert not any(e['event']=='token' and e['challenge_id']==729 for e in r['events'])
+        terminal=last['challenges']
+    return dict(deck=deck,tape=tape,expected=expected,commits=commits,
+                terminal=terminal,last=last,winner=0 if r['winner'] is None else r['winner']+1)
+
+
+def checked(filename, digest):
+    data=Path(filename).read_bytes()
+    if hashlib.sha256(data).hexdigest()!=digest:
+        raise ValueError('Unexpected private artifact')
+    return data
 
 
 if __name__=='__main__':
-    binary,filename=sys.argv[1:]
-    assert hashlib.sha256(Path(filename).read_bytes()).hexdigest()==ZIP_PIN
-    with zipfile.ZipFile(filename) as z, tempfile.TemporaryDirectory() as folder:
+    import io
+    binary,filename,tracefile,package=sys.argv[1:]
+    if not __debug__:
+        raise RuntimeError('Assertions required')
+    with zipfile.ZipFile(io.BytesIO(checked(filename, ZIP_PIN))) as z:
         assert hashlib.sha256(z.read('tetrada-v6/Tetrada-V6-lab.csv')).hexdigest()==CSV_PIN
         cards=compile_rules(z.read('tetrada-v6/Tetrada-V6-lab.json'))
+        raw=checked(tracefile,TRACE_PIN)
+        assert raw==z.read('tetrada-v6/Tetrada-V6-Paridad-cierre.jsonl.gz')
+    with zipfile.ZipFile(io.BytesIO(checked(package,PACKAGE_PIN))) as p:
+        scene=json.loads(p.read('Full.json'))
+    script=scene['LuaScript']
+    assert Path('engine.lua').read_text() in script
+    embedded,ids,labels=[json.loads(m) for m in re.findall(
+        r'JSON.decode\(\[===\[(.*?)\]===\]\)',script)]
+    assert embedded==cards and len(ids)==len(labels)==108
+    assert ids==[o['CardID'] for o in scene['ObjectStates'] if o['Name']=='Card']
+    rows=list(map(json.loads,gzip.decompress(raw).splitlines()))
+    assert len(rows)==11
+    refs=[r for r in rows if r['scenario']=='v6']
+    assert len(refs)==5 and len(set(r['example'] for r in refs))==5
+    with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/'fixture.lua'
-        failures=[]
-        for member in z.namelist():
-            if not member.endswith('.jsonl.gz'):
-                continue
-            for line in gzip.decompress(z.read(member)).splitlines():
-                r=json.loads(line)
-                if r['scenario']!='v6':
-                    continue
-                print(r['example'],flush=True)
-                path.write_text('return '+lua(cards)+','+lua(fixture(r)))
-                if subprocess.run([binary,'parity.lua',str(path)]).returncode:
-                    failures.append(r['example'])
-        assert not failures, failures
+        glob=Path(folder)/'global.lua'
+        # Test-only access to local tables. The packaged chunk is untouched.
+        glob.write_text(script+'\nreturn M,C\n',encoding='utf8')
+        for r in refs:
+            print(r['example'],flush=True)
+            path.write_text('return '+','.join(map(lua,[cards,fixture(r),ids,labels])),encoding='utf8')
+            subprocess.run([binary,'parity.lua',str(path)],check=True)
+            subprocess.run([binary,'full_test.lua',str(glob),str(path)],check=True)
