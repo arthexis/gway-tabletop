@@ -114,7 +114,7 @@ local units=0
 for _,e in ipairs(t) do if e.kind=='return' then units=units+e.n end end
 assert(units==6)
 C[1].effects={rule('turn','resist',-2),rule('turn','resist',-1)}
-C[77].effects={rule('penalty','power',2)}
+C[77].effects={rule('resistance_replace','power',2)}
 s=scenario({1,77},{2})
 assert(s.players[1].delta==0 and s.players[1].bag==9) -- 8 - 3 + 2 + 2
 C[1].effects={rule('turn','resist',-2)}
@@ -190,3 +190,27 @@ for attacker=1,2 do
     end
 end
 print('Artemisia and Hals in both seats passed')
+
+-- Vermeer pays both seats, only while both retain at least three cards.
+C[5].effects={rule('end','vermeer',2,{'hands_min',3})}
+C[5].power=0
+for _,enough in ipairs({true,false}) do
+    local state=opening(44)
+    for _,p in ipairs(state.players) do
+        for _,zone in ipairs({p.hand,p.reserve}) do
+            for z,k in ipairs(zone) do if k==5 then table.remove(zone,z) end end
+        end
+    end
+    for z,k in ipairs(state.deck) do if k==5 then table.remove(state.deck,z) end end
+    state.players[1].board={5}
+    if not enough then
+        while #state.players[2].hand>3 do table.insert(state.deck,table.remove(state.players[2].hand)) end
+    end
+    for _,p in ipairs(state.players) do
+        C[p.hand[1]].effects={}
+        C[p.hand[1]].power=0
+    end
+    state=commit(state,1,{state.players[1].hand[1]})
+    state=commit(state,2,{state.players[2].hand[1]})
+    for _,p in ipairs(state.players) do assert(p.bag==(enough and 2 or 0)) end
+end

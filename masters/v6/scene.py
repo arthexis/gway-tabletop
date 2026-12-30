@@ -4,10 +4,10 @@ import json
 import sys
 from pathlib import Path
 
-from compile import compile_rules
+from compile import compile_rules, PIN as SOURCE
 
 HERE = Path(__file__).parent
-PIN = "345c2ba7ecced55f68c7e08f15d3eee36a699ab33c39732f42be88bfded53fd1"
+PIN = "0bfc3516aeae6a2fd58d6c3938a0e6de68c6cb050397f93bd00305a30f0ee8c2"
 
 
 def loader(raw):
@@ -16,7 +16,7 @@ def loader(raw):
         raise ValueError("projection mismatch")
     engine = hashlib.sha256((HERE / "engine.lua").read_bytes()).hexdigest()
     rules = (HERE / "reglas.txt").read_text(encoding="utf8")
-    body = f"{rules}\nV6 · catálogo {PIN}\nmotor de referencia {engine}"
+    body = f"{rules}\nV6 · catálogo {SOURCE}\nproyección {PIN}\nmotor de referencia {engine}"
     if ']===]' in body:
         raise ValueError("unexpected literal boundary")
     return """local title="Masters V6 · Reglas"

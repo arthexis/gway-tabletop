@@ -2,17 +2,17 @@
 
 No runtime registration. Keep this out of production and all existing saves. No
 card faces, private catalogue, artist assignment, session data or deck here.
-The offline compiler reads exact V5 bytes and emits a mechanics projection in
+The offline compiler reads exact V6 bytes and emits a mechanics projection in
 ID order. Join by three-digit id with the original private artwork manifest.
 Never display V5 effect_text for a changed rule. No updated editorial text ships here.
 
 From this directory, run
 
     python3 test.py lua5.2
-    python3 test.py lua5.2 /private/Tetrada-V5-lab.json
-    python3 compile.py /private/Tetrada-V5-lab.json > /private/rules-v6.json
+    python3 test.py lua5.2 /private/Tetrada-V6-lab.json
+    python3 compile.py /private/Tetrada-V6-lab.json > /private/rules-v6.json
 
-Projection SHA256 345c2ba7ecced55f68c7e08f15d3eee36a699ab33c39732f42be88bfded53fd1.
+Projection SHA256 0bfc3516aeae6a2fd58d6c3938a0e6de68c6cb050397f93bd00305a30f0ee8c2.
 This digest excludes art and wording. Compare normalized effects and event outcomes
 with the lab before accepting. It is not a final catalogue digest.
 
@@ -71,7 +71,7 @@ load this candidate into a live game. Existing MCP and art generator are unchang
 
 Run from this folder with the private catalogue and a pristine #45 visual scene.
 
-    python3 scene.py /private/Tetrada-V5-lab.json /private/art.json /private/new-reading-copy.json
+    python3 scene.py /private/Tetrada-V6-lab.json /private/art.json /private/new-reading-copy.json
 
 The output must not exist. Keep local artwork paths in place. The generator
 embeds reglas.txt and projection/engine fingerprints. Its onLoad installs a
@@ -125,7 +125,7 @@ preview is independent of this host simulator.
 
 ## Isolated invocation rehearsal
 
-    python3 table_preview.py /private/Tetrada-V5-lab.json /private/art.json /private/invocation-test.json
+    python3 table_preview.py /private/Tetrada-V6-lab.json /private/art.json /private/invocation-test.json
 
 Only use an untouched #45 source with the original ordered ID map and matching
 V6 art. Keep the generated JSON private. It embeds the full projected mechanics.
@@ -154,3 +154,33 @@ phase and wound feedback with two ordinary clients. Ask each to predict
 destination after a destruction batch, second draw replacement and extra
 challenge. Time rereads, waiting and errors. Pending full-play UI includes
 Archive ownership, counters, pending permissions and public replacement cues.
+
+## Exact V6 reference and trace gate
+
+Private JSON SHA256 034833cd326f6ddb5dd385e24ca57a6ab5b34c2deedc01d2c71494959d40946f.
+Private CSV SHA256 365ae934643c8ef717c9bb776087bf19adcb46e030d0e049cbabcc3ad4618f57.
+
+    python3 parity.py lua5.2 /private/Tetrada-V6-Laboratorio.zip
+
+The lab ZIP is hash pinned. Read it as data only. Of 11 traces, five belong
+to the requested reference. Exclude all six sensitivity cases. Feed identical
+opening deals, commits, random choices and extraction colors to the private
+runner. Compare ordered source, seat and amount or circle for normalized
+deposits, triggers, replacements, defense, extractions, wounds and returns.
+This is conditional replay, not RNG equivalence, full raw log parity or a test
+of randomness. Never supply C.replay in a live host. For wound replacements
+source, old, new and parent_id carry source ID, transformation and logical
+intent key. Seat indices are 1/2 in Lua vs 0/1 in Python.
+
+The strict comparison currently fails v6_max at normalized event 393. The
+reference emits terminal at raw event 744, then extracts three tokens at
+747–749. Lua declines post-terminal draws. Keep the discrepancy visible
+until the reference disposition is confirmed. The other four reference
+cases match. This private gate is separate from synthetic CI.
+
+V6 report: 32.39% censored and 75.14% challenges exhausted the bag.
+The observed peak of 410 is neither a cap nor a reserve prescription.
+Do not award a win for a stall or refill the bag. Surface empty challenges,
+show remaining resistance and time selection, individual extractions and
+replacements separately in human testing. Pending full-game signals include
+new Dagas, draws, discards, wounds, pending challenges and out-of-stock faults.

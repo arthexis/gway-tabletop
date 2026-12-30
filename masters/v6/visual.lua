@@ -71,6 +71,15 @@ local function animate(events)
         for _,row in ipairs(bags['bowl'..i].getObjects()) do map[row.guid]=i end
     end
     local def,hits={},{0,0}
+    local function meters()
+        for i=1,2 do
+            local obj=getObjectFromGUID('ae000'..i)
+            if obj and obj.TextTool then
+                obj.TextTool.setValue('Resistencia '..math.max(0,def[i].n-hits[i])..
+                    ' / '..def[i].n..'   ·   temporales '..def[i].temporary)
+            end
+        end
+    end
     local cursor=0
     local function advance()
         if phase~='challenge' then return end
@@ -78,7 +87,8 @@ local function animate(events)
         local e=events[cursor]
         if not e then
             phase='done'
-            lines(empty,{0,0})
+            lines(def,{0,0})
+            meters()
             status('Fin de demostración')
             return
         end
@@ -87,6 +97,7 @@ local function animate(events)
             if e.seat==2 then
                 status('Reto '..e.challenge..' · azul impreso / oro temporal')
                 lines(def,hits)
+                meters()
             end
         elseif e.kind=='wound' then
             status('Heridas · '..e.n)
@@ -112,13 +123,14 @@ local function animate(events)
             end
             local result=A.step(q,bags,map,function() return true end,present)
             if result=='complete' then
-                if e.kind=='return' and e.seat==2 then lines(def,hits) end
+                if e.kind=='return' and e.seat==2 then lines(def,hits); meters() end
                 Wait.frames(advance,1)
             elseif result=='pending' then
                 Wait.condition(function()
                     if e.kind=='extract' and e.circle>0 then
                         hits[e.target]=e.circle
                         lines(def,hits)
+                meters()
                     end
                     Wait.frames(step,5)
                 end,function() return A.reconcile(q,bags)=='confirmed' end,6,stop)

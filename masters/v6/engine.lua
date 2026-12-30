@@ -16,7 +16,14 @@ local function count(t,x)
     for _,v in ipairs(t) do if x==v then n=n+1 end end
     return n
 end
-local function pick(s,t)
+local function pick(s,t,tape)
+    if tape and #t>0 then
+        local id=table.remove(tape,1)
+        for index,item in ipairs(t) do
+            if (type(item)=='table' and item.id or item)==id then return table.remove(t,index) end
+        end
+        error('ineligible replay choice '..tostring(id)..' at turn '..s.turn..' size '..#t)
+    end
     if #t==0 then return end
     s.seed=s.seed*48271%2147483647
     return table.remove(t,1+s.seed%#t)
@@ -96,14 +103,16 @@ local function resolve(s,C,trace)
             kind=kind,seat=i,n=n})
     end
     local function power(i,n)
+        if n==0 then return end
         P[i].bag=P[i].bag+n
         record('deposit',i,n)
     end
-    local function defense(i)
-        local n=P[i].delta
+    local function printed(i)
+        local n=0
         for _,k in ipairs(P[i].board) do n=n+C[k].resistance end
-        return math.max(0,n)
+        return n
     end
+    local function defense(i) return math.max(0,printed(i)+P[i].delta) end
     local function symbols()
         local m={Daga=0,Copa=0,Hilo=0,Velo=0}
         for _,p in ipairs(P) do
@@ -158,7 +167,7 @@ local function resolve(s,C,trace)
                                 if n[1]=='revealed' then n=d.new[n[2]] or 0
                                 else n=math.floor(m[n[2]]/n[3])*n[4] end
                             end
-                            add(rows,{k=k,i=i,r=r,n=n,clause=clause})
+                            if n~=0 then add(rows,{k=k,i=i,r=r,n=n,clause=clause}) end
                         end
                     end
                 end
@@ -198,7 +207,7 @@ local function resolve(s,C,trace)
         local t=candidates(j,sel)
         if sel=='most_Daga' or sel=='all_max_p' then return destroy(i,t,false) end
         local chosen={}
-        for _=1,math.min(#t,replace('destroy_replace',i,n)) do add(chosen,pick(s,t)) end
+        for _=1,math.min(#t,replace('destroy_replace',i,n)) do add(chosen,pick(s,t,C.replay and C.replay.kill)) end
         destroy(i,chosen,true)
     end
     destroy=function(i,t,random)
@@ -263,8 +272,8 @@ local function resolve(s,C,trace)
         local p=P[i]
         if s.winner or #p.hand==0 then return {} end
         local _,x=replace('discard_replace',i,1)
-        if x and x.r.act=='discard_shield' then p.delta=p.delta+1; return {} end
-        local k=pick(s,p.hand)
+        if x and x.r.act=='discard_shield' then p.delta=defense(i)+1-printed(i); return {} end
+        local k=pick(s,p.hand,C.replay and C.replay.discard)
         if x then enter({{id=k,owner=i}}); return {} end
         p.discards=p.discards+1
         add(s.archive,{id=k,owner=i})
@@ -291,14 +300,15 @@ local function resolve(s,C,trace)
             local row=trace[#trace]
             row.event,row.source,row.clause,row.before=event,x.k,x.clause,n
             row.target,row.attacker=i,j
+            row.old,row.parent_id=n,event
             if x.r.act=='set' then
                 n=x.n
-                row.after=n
+                row.after,row.new=n,n
             else
                 assert(x.r.act=='save_last')
                 s.saving=true
                 n=#p.reserve
-                row.after=n
+                row.after,row.new=n,n
                 destroy(i,{{owner=i,id=x.k}},false)
                 s.saving=nil
                 if s.winner then return end
@@ -348,37 +358,43 @@ local function resolve(s,C,trace)
             local j=x.r.target=='rival' and 3-i or i
             local p,q=P[i],P[3-i]
             record('trigger',i,x.k)
-            if a=='power' then power(j,n)
+            trace[#trace].rule=x.r.key
+            if a=='power' or a=='instead_power' then power(j,n)
             elseif a=='extra' then s.extra=s.extra+n
             elseif a=='slot' then p.bonus=p.bonus+n
             elseif a=='resist' or a=='temp_shield' then
                 if n<0 then
                     n=-math.min(-n,defense(j))
-                    if n<0 and #matching('penalty',{actor=j})>0 then
-                        emit('penalty',{actor=j})
+                    local veto=matching('resistance_replace',{actor=j})[1]
+                    if n<0 and veto then
+                        record('replace',j,veto.k)
+                        local row=trace[#trace]
+                        row.parent_id=table.concat({s.revision,s.turn,s.challenge,row.index-1},'/')
+                        row.source,row.old,row.new=veto.k,x.n,veto.n
+                        power(j,veto.n)
                         n=0
                     end
                 end
-                P[j].delta=P[j].delta+n
+                if n~=0 then P[j].delta=defense(j)+n-printed(j) end
             elseif a=='draw' then draw(j,n)
             elseif a=='draw_both' then draw(i,n); draw(3-i,n)
             elseif a=='discard' then for _=1,n do discard(j) end
             elseif a=='discard_larger' then discard(#p.hand>#q.hand and i or 3-i)
-            elseif a=='paired' or a=='daggers' then
+            elseif a=='vermeer' or a=='caravaggio' then
                 local one=discard(i)
                 local two=discard(3-i)
                 if not s.winner then
-                    if a=='paired' then power(i,2)
-                    else power(i,2*(math.min(1,count(one,'Daga'))+math.min(1,count(two,'Daga')))) end
+                    if a=='vermeer' then power(i,n); power(3-i,n)
+                    else power(i,n*(math.min(1,count(one,'Daga'))+math.min(1,count(two,'Daga')))) end
                 end
-            elseif a=='cup' then
-                if count(discard(j),'Copa')>0 and not s.winner then power(i,3) end
+            elseif a=='whistler' then
+                if count(discard(j),'Copa')>0 and not s.winner then power(i,n) end
             elseif a=='destroy' then
                 if x.r.target=='all' then j=nil end
                 kill(i,j,n,x.r.selector)
             elseif a=='destroy_both' then
                 local t={}
-                for seat=1,2 do add(t,pick(s,candidates(seat,'random'))) end
+                for seat=1,2 do add(t,pick(s,candidates(seat,'random'),C.replay and C.replay.kill)) end
                 destroy(i,t,true)
             elseif a=='sweep' then kill(i,nil,1,'most_Daga')
             elseif a=='self_wound' then hurt(i,nil)
@@ -393,7 +409,7 @@ local function resolve(s,C,trace)
                 for _,v in ipairs(s.archive) do
                     if a=='recover' or (v.owner~=i and v.turn==s.turn) then add(opts,v) end
                 end
-                local v=pick(s,opts)
+                local v=pick(s,opts,C.replay and C.replay.recover)
                 if v then
                     remove(s.archive,v)
                     if a=='recover' then add(p.hand,v.id) else enter({{owner=i,id=v.id}}) end
@@ -413,6 +429,7 @@ local function resolve(s,C,trace)
         while not s.winner and P[1].bag+P[2].bag>0 do
             s.seed=s.seed*48271%2147483647
             local i=s.seed%(P[1].bag+P[2].bag)<P[1].bag and 1 or 2
+            if C.replay then i=assert(table.remove(C.replay.tokens,1)); assert(P[i].bag>0) end
             P[i].bag=P[i].bag-1
             hits[i]=hits[i]+1
             record('extract',i,1)
@@ -452,7 +469,7 @@ local function resolve(s,C,trace)
         for _,p in ipairs(P) do p.slots=1+p.bonus; p.bonus=0 end
         s.turn=s.turn+1
         reset(s)
-        emit('turn')
+        if not C.replay or s.turn<=C.replay.untilTurn then emit('turn') end
     end
     if s.winner then s.phase='done' end
 end
