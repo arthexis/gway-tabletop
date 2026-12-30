@@ -23,10 +23,10 @@ ARCHIVO
 Los descartes y los Maestros destruidos van al Archivo común. Un descarte al azar sin cantidad es una carta. Para recuperar, retiren del Archivo una carta elegible. Respétense el destino y el controlador que indique la habilidad.
 
 DISPARADORES Y REEMPLAZOS
-Lean el momento y la condición de cada cláusula. Un reemplazo por evento, sin repetir el evento sustituido. Solo cuentan robos y descartes efectivos. Al tomar varias heridas, incorporen el lote y resuelvan cada herida individual. La segunda Daga cruza el umbral una vez por turno.
+Lean el momento y la condición de cada cláusula. En una misma herida, cada habilidad de reemplazo de cada fuente puede aplicarse una sola vez. Tras cada cambio vuelvan a comprobar las demás por ID ascendente. Artemisia convierte una herida en dos y Hals puede devolverlas a una sin reactivar a Artemisia. Solo cuentan robos y descartes efectivos. Al tomar varias heridas, incorporen el lote y resuelvan cada herida individual. La segunda Daga cruza el umbral una vez por turno.
 
 CRITERIOS DE ESTA PRUEBA, PENDIENTES DE RATIFICACIÓN
-En simultaneidad se usa ID ascendente y orden escrito. Un Maestro que vuelve a entrar aporta de nuevo. Los modificadores temporales duran todos los Retos del turno. A cero no hay reducción efectiva. Duncanson concede +2 por efecto de reducción, aunque quite dos escudos. El exceso mortal de una herida doble se revisa por separado.
+En simultaneidad se usa ID ascendente y orden escrito. Un Maestro que vuelve a entrar aporta de nuevo. Los modificadores temporales duran todos los Retos del turno. A cero no hay reducción efectiva. Duncanson concede +2 por efecto de reducción, aunque quite dos escudos. El salvamento por exceso mortal se evalúa dentro de la misma herida.
 
 CONTROLES
 Abre Notebook y elige esta pestaña para consultar las reglas. En la copia de lectura, usa los gestos nativos para mover y voltear cartas. Acuerden «listo» antes de revelar. No hay botones automáticos de partida habilitados en esta copia.

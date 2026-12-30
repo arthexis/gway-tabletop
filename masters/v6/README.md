@@ -48,8 +48,10 @@ host seed. No bag reset or independent second randomization.
   turn and expire before turn triggers. A real reduction is clamped to available
   defense at resolution. At zero no replacement fires. A -2 effect pays +2 once
   with Duncanson, versus +4 if per unit. Two separate reductions can pay +4.
-* First eligible replacement wins, including competing modifiers. Terminal
-  excess is a distinct Ma Yuan check. Zero reserve is live until excess.
+* For a wound, scan by source ID then clause. Apply each matching source/clause
+  at most once, checking the updated amount after each step. Ma Yuan's terminal
+  save participates in that same event. Other event types retain their existing
+  replacement handling. Zero reserve is live until excess.
   Exhausted deck gives no further draws. Runaway resolution aborts the copy,
   never declares a result. Confirm these assumptions with the author.
 
@@ -93,12 +95,30 @@ Gate activation on full game replay, parity under identical human decisions,
 seat swaps and invariant decisions when only hidden opponent data changes.
 Update the Notebook controls when solo mode actually ships.
 
-### Author decision needed • 062
+### Wound trace and seat integration
 
-The pinned private test exercises 107 distinct trigger/replacement sources
-over 100 seeds. Hals 062 still matches a direct two-wound intent while low.
-The normal challenge emits one. If a replacement doubles it, the one-per-event
-rule prevents a second replacement by Hals. No independent two-wound source
-was found. Keep the clause and single replacement until the author decides
-whether to provide a direct double intent or define a separate timing window.
-Coverage is per source, not proof of each branch.
+The private run now records all 108 sources over 100 seeds. Coverage per ID
+does not imply full coverage of every branch. One example with seat 1 attacking
+seat 2 at three remaining wounds, on a single logical event:
+
+    {kind="replace", event="2/1/1/4", source=35, clause=1, seat=1, target=2, attacker=1, before=1, after=2}
+    {kind="replace", event="2/1/1/4", source=62, clause=1, seat=2, target=2, attacker=1, before=2, after=1}
+    {kind="wound", event="2/1/1/4", seat=2, n=1}
+
+The event key joins revision, turn, challenge and first trace index. Additional
+fields on each row are revision, turn, challenge, index and n (source ID on
+replacement). Never publish private traces to players.
+
+host.lua implements host-only submit/view, private checkpoints, projected zones
+and the token pump. integration.lua supplies a fake inventory and a durable-copy
+simulator. It runs through terminal excess, reloads after the first private
+commit and each token transfer, and tests interrupted placement. Synthetic CI
+uses zero defense for this terminal test only. Never impose a round
+limit in the engine. A stalled match is not a winner.
+
+A production port must authenticate seat owners, pin the table and inventory,
+validate the current physical snapshot, persist privately and implement
+placePrivate without leaking reserve or hand identities. Discard the controller
+on checkpoint error. Recreate it from the durable snapshot. Do not serialize
+it to public Global state or trust client-supplied snapshots. The native book
+preview is independent of this host simulator.

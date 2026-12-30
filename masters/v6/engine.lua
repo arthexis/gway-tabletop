@@ -147,7 +147,7 @@ local function resolve(s,C,trace)
         for k,c in ipairs(C) do
             for i,p in ipairs(P) do
                 if count(p.board,k)>0 or (d.removed==k and d.actor==i) then
-                    for _,r in ipairs(c.effects) do
+                    for clause,r in ipairs(c.effects) do
                         local scope=not d.actor or r.scope=='any' or
                             (r.scope=='attacker' and d.attacker==i) or
                             (r.scope=='self' and i==d.actor) or (r.scope=='rival' and i~=d.actor)
@@ -158,7 +158,7 @@ local function resolve(s,C,trace)
                                 if n[1]=='revealed' then n=d.new[n[2]] or 0
                                 else n=math.floor(m[n[2]]/n[3])*n[4] end
                             end
-                            add(rows,{k=k,i=i,r=r,n=n})
+                            add(rows,{k=k,i=i,r=r,n=n,clause=clause})
                         end
                     end
                 end
@@ -274,23 +274,41 @@ local function resolve(s,C,trace)
     hurt=function(i,j)
         if s.winner then return end
         local p=P[i]
-        local n,x=replace('wound_replace',i,1,j)
-        -- Excess is a separate terminal event after a doubled wound.
-        if n>#p.reserve and not x then
-            for _,r in ipairs(matching('wound_replace',{actor=i,n=n})) do
-                if r.r.act=='save_last' then x=r; record('replace',r.i,r.k) end
+        local event=table.concat({s.revision,s.turn,s.challenge,#trace+1},'/')
+        local used,n={},1
+        while true do
+            local x
+            for _,option in ipairs(matching('wound_replace',{actor=i,n=n,attacker=j})) do
+                local key=option.k..':'..option.clause
+                if not used[key] then
+                    x=option
+                    used[key]=true
+                    break
+                end
             end
-        end
-        if x then
-            s.saving=true
-            n=#p.reserve
-            destroy(i,{{owner=i,id=x.k}},false)
-            s.saving=nil
-            if s.winner then return end
+            if not x then break end
+            record('replace',x.i,x.k)
+            local row=trace[#trace]
+            row.event,row.source,row.clause,row.before=event,x.k,x.clause,n
+            row.target,row.attacker=i,j
+            if x.r.act=='set' then
+                n=x.n
+                row.after=n
+            else
+                assert(x.r.act=='save_last')
+                s.saving=true
+                n=#p.reserve
+                row.after=n
+                destroy(i,{{owner=i,id=x.k}},false)
+                s.saving=nil
+                if s.winner then return end
+                break
+            end
         end
         local actual=math.min(#p.reserve,n)
         for _=1,actual do add(p.hand,table.remove(p.reserve)) end
         record('wound',i,actual)
+        trace[#trace].event=event
         if actual<n then s.winner=3-i; return end
         if actual>0 then p.hit=true end
         local before=p.hurts

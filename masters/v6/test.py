@@ -15,7 +15,8 @@ def run(cards):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder)/'data.lua'
         path.write_text('return '+lua(cards), encoding='utf8')
-        subprocess.run([sys.argv[1], 'test.lua', str(path)], check=True)
+        for suite in ('test.lua', 'integration.lua'):
+            subprocess.run([sys.argv[1], suite, str(path)], check=True)
 
 if __name__ == '__main__':
     cards = [dict(power=3, resistance=2, symbols=['Daga','Copa'], effects=[]) for _ in range(108)]

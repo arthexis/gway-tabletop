@@ -144,3 +144,49 @@ after.candidates[1]=0
 assert(b.players[2].reserve[1]~=0)
 assert(not pcall(commit,b,2,{b.players[1].reserve[1]}))
 print('private decision boundary passed')
+
+-- One logical wound, two distinct transformations, both seat orders.
+for attacker=1,2 do
+    local victim=3-attacker
+    for _,reserve in ipairs({3,4}) do
+        local state=M.new(19,C.pin)
+        state.phase='select'
+        state.turn=1
+        for i,p in ipairs(state.players) do
+            while #p.reserve>0 do table.insert(state.deck,table.remove(p.reserve)) end
+            p.board={i==attacker and 35 or 62}
+        end
+        for z=#state.deck,1,-1 do
+            if state.deck[z]==35 or state.deck[z]==62 then table.remove(state.deck,z) end
+        end
+        local p=state.players[victim]
+        for _=1,reserve do table.insert(p.reserve,table.remove(state.deck)) end
+        state.players[attacker].bag=3
+        local double=rule('wound_replace','set',2)
+        double.scope='attacker'
+        double.match=1
+        local halve=rule('wound_replace','set',1,'low')
+        halve.match=2
+        C[35].effects={double}
+        C[62].effects={halve}
+        state=commit(state,victim,{})
+        local result,events=commit(state,attacker,{})
+        local chain,wounds={},0
+        for _,e in ipairs(events) do
+            if e.kind=='replace' then table.insert(chain,e) end
+            if e.kind=='wound' then
+                wounds=wounds+1
+                assert(e.event==chain[1].event and e.seat==victim)
+                assert(e.n==(reserve==3 and 1 or 2))
+            end
+        end
+        assert(wounds==1 and #chain==(reserve==3 and 2 or 1))
+        assert(chain[1].source==35 and chain[1].before==1 and chain[1].after==2)
+        if reserve==3 then
+            assert(chain[2].event==chain[1].event and chain[2].source==62)
+            assert(chain[2].before==2 and chain[2].after==1)
+        end
+        assert(#result.players[victim].reserve==2)
+    end
+end
+print('Artemisia and Hals in both seats passed')

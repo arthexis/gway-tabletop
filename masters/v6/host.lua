@@ -1,0 +1,104 @@
+-- Private host controller. IO functions are trusted local capabilities only.
+-- Persist snapshots outside player-visible TTS state. No transport or UI here.
+return function(M,A,C,io)
+    local H={}
+    local state
+    local function save(snapshot)
+        state=nil
+        assert(io.persist(snapshot),'checkpoint failed')
+        state=snapshot
+    end
+    local function seat(actor)
+        assert(actor~=nil and state.owners[1]~=state.owners[2])
+        for i=1,2 do if actor==state.owners[i] then return i end end
+        error('unauthorized')
+    end
+    local function project(s)
+        local zones={}
+        local function zone(name,items)
+            for z,id in ipairs(items) do zones[id]={zone=name,index=z} end
+        end
+        zone('deck',s.deck)
+        for i,p in ipairs(s.players) do
+            zone('hand'..i,p.hand)
+            zone('reserve'..i,p.reserve)
+            zone('board'..i,p.board)
+        end
+        for z,v in ipairs(s.archive) do zones[v.id]={zone='archive',index=z} end
+        return zones
+    end
+    local function complete()
+        local q=state.queue
+        return not state.cards and not q.pending and q.next>#q.ops
+    end
+    local function verify()
+        local s=state.game
+        M.check(s)
+        assert(s.version==6 and s.pin==C.pin and state.tableId==io.tableId)
+        assert(io.cardsMatch(project(s)),'card reconciliation required')
+        assert(io.tokensMatch(s.players[1].bag,s.players[2].bag),'token reconciliation required')
+    end
+    function H.start(seed,one,two)
+        assert(not state and one and two and one~=two and io.tableId)
+        local s=M.new(seed,C.pin)
+        assert(io.tokensMatch(0,0) and io.pristine())
+        save({tableId=io.tableId,owners={one,two},game=s,queue=A.queue({}),cards='planned'})
+    end
+    function H.restore(snapshot)
+        assert(not state and snapshot.tableId==io.tableId)
+        assert(snapshot.game.pin==C.pin and snapshot.game.version==6)
+        M.check(snapshot.game)
+        state=snapshot
+        if complete() then verify() end
+    end
+    function H.view(actor)
+        local i=seat(actor)
+        assert(complete())
+        verify()
+        return M.decision(state.game,i)
+    end
+    function H.public()
+        if not complete() then return {phase='resolving'} end
+        verify()
+        return M.public(state.game)
+    end
+    function H.submit(actor,turn,phase,action,ids)
+        local i=seat(actor)
+        assert(complete())
+        verify()
+        local s=state.game
+        if s.actions[i..':'..action] then return 'duplicate' end
+        assert(turn==s.turn and phase==s.phase)
+        local nextState,trace,status=M.commit(s,C,i,s.revision,action,ids)
+        local cards
+        if nextState.turn~=s.turn or nextState.phase~=s.phase then cards='planned' end
+        save({tableId=state.tableId,owners=state.owners,game=nextState,
+              queue=A.queue(trace),cards=cards})
+        return status
+    end
+    -- Pump from host events only, never spin or retry an uncertain write.
+    function H.step()
+        local s,q=state.game,state.queue
+        if state.cards then
+            local zones=project(s)
+            if io.cardsMatch(zones) then
+                state.cards=nil
+                save(state)
+                return 'cards-confirmed'
+            end
+            if state.cards=='issued' then return 'uncertain' end
+            state.cards='issued'
+            save(state)
+            io.placePrivate(zones,s.revision)
+            return 'cards-issued'
+        end
+        if q.pending then
+            local result=A.reconcile(q,io.bags)
+            if result=='confirmed' then save(state) end
+            return result
+        end
+        if complete() then verify(); return 'ready' end
+        return A.step(q,io.bags,io.colors,function() save(state); return true end)
+    end
+    return H
+end
