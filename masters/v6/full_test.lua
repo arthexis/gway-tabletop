@@ -3,6 +3,14 @@ local bind,check
 if fixture then
     bind,check=assert(loadfile('parity.lua'))(C,fixture)
 end
+local edge=arg[3]
+if edge then
+    for _,c in ipairs(C) do
+        c.resistance=1
+        c.power=edge=='empty' and 0 or 1
+        c.effects={{ev='end',act='power',n=1,scope='self',target='self',when='always'}}
+    end
+end
 local index=0
 local function clone(t)
     if type(t)~='table' then return t end
@@ -18,8 +26,22 @@ JSON={encode=clone,decode=function(x)
     if index==2 then local ids={};for k=1,108 do ids[k]=k end;return ids end
     return {}
 end}
-local tabs={}
-Notes={getNotebookTabs=function() return tabs end,addNotebookTab=function(t) table.insert(tabs,t) end}
+local file=assert(io.open('official_v6_1.txt','r'))
+local old=file:read('*a'):gsub('%s+$','')
+file:close()
+local title='Masters V6 · Reglas'
+local tabs={{index=0,title=title,color='Red',body=old},
+    {index=1,title='Personal',color='Grey',body='Notas'},
+    {index=2,title=title,color='Grey',body=old},
+    {index=3,title=title,color='Grey',body=old..' editado'}}
+local edits=0
+Notes={getNotebookTabs=function() return tabs end,
+    editNotebookTab=function(p)
+        assert(p.index==2 and p.body:find('Notebook V6.2',1,true))
+        tabs[p.index+1].body=p.body
+        edits=edits+1
+    end,
+    addNotebookTab=function(t) table.insert(tabs,t) end}
 local pending={}
 local function settle()
     local steps=0
@@ -29,10 +51,33 @@ local function settle()
         assert(steps<20000)
     end
 end
-Wait={frames=function(fn) table.insert(pending,fn) end,
+local drawn,shown,cleared,lastLabel=0,0,0,''
+Wait={frames=function(fn,frames)
+        if frames==55 then
+            local q=onSave().state.queue
+            local r=q.results[q.resultIndex-1]
+            assert(drawn==q.hits[1]+q.hits[2])
+            if edge then
+                assert(r.outcome=='empty' and drawn==(edge=='empty' and 0 or 2))
+                assert(q.ops[q.next-1].kind=='deposit')
+                if edge=='last' then assert(q.ops[q.next].kind=='return') end
+            end
+            assert((lastLabel:find('Bolsa agotada',1,true)~=nil)==(r.outcome=='empty'))
+            if r.outcome=='terminal_before_draw' then
+                assert(lastLabel:find('sin extracción',1,true) and drawn==0)
+            end
+            shown=shown+1
+        end
+        table.insert(pending,fn)
+    end,
     condition=function(yes,test,_,no) table.insert(pending,function() if test() then yes() else no() end end) end}
 Player={White={seated=true,steam_id='one'},Red={seated=true,steam_id='two'}}
-Global={setVectorLines=function(t) assert(#t>=2) end}
+Global={setVectorLines=function(t)
+    local previous=drawn
+    drawn=0
+    for _,line in ipairs(t) do if line.thickness==0.38 then drawn=drawn+1 end end
+    if previous>0 and drawn==0 then cleared=cleared+1 end
+end}
 local objects={}
 function getObjectFromGUID(id) return objects[id] end
 local function item(g)
@@ -63,6 +108,7 @@ end
 local function card(k) return objects[string.format('f0%04x',k)] end
 for i=1,108 do item(string.format('f0%04x',i)) end
 item('ab0000')
+for i=1,2 do item('ae000'..i).TextTool={setValue=function(t) lastLabel=t end} end
 for i=1,2 do
     local bag=item('ab000'..i)
     item('ac000'..i)
@@ -75,14 +121,15 @@ local function reload()
     if fixture then bind(M) end
     onLoad(raw)
     settle()
-    assert(#tabs==1)
+    assert(#tabs==4 and edits==1 and tabs[1].body==old and tabs[2].body=='Notas')
+    assert(tabs[4].body==old..' editado')
 end
 math.random=function() return 91 end
 reload()
 confirm(objects.ab0001,'White')
 settle()
 local rounds=0
-for turn=1,fixture and #fixture.commits/2 or 60 do
+for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
     if onSave().state.game.winner then break end
     for i,color in ipairs({'White','Red'}) do
         local data=onSave().state.game
@@ -105,7 +152,14 @@ for turn=1,fixture and #fixture.commits/2 or 60 do
     end
     rounds=turn
 end
-if fixture then check(onSave().state.game,'Global') else assert(onSave().state.game.winner) end
+if edge then
+    assert(shown==1 and drawn==0)
+    assert(edge=='empty' or cleared>0)
+    print('UI result after closing deposits passed',edge)
+elseif fixture then check(onSave().state.game,'Global')
+else assert(onSave().state.game.winner) end
+assert(shown>0)
+if fixture then assert(cleared>0) end
 Player.White.steam_id='stranger'
 onPlayerChangeColor()
 for k=1,108 do assert(#card(k).hidden==12 and not card(k).interactable) end

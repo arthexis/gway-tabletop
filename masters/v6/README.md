@@ -160,7 +160,7 @@ Archive ownership, counters, pending permissions and public replacement cues.
 Private JSON SHA256 034833cd326f6ddb5dd385e24ca57a6ab5b34c2deedc01d2c71494959d40946f.
 Private CSV SHA256 365ae934643c8ef717c9bb776087bf19adcb46e030d0e049cbabcc3ad4618f57.
 
-    python3 parity.py lua5.2 /private/Tetrada-V6-Laboratorio-cierre.zip /private/Tetrada-V6-Paridad-cierre.jsonl.gz /private/Masters-V6-Privado.zip
+    python3 parity.py lua5.2 /private/Tetrada-V6-Laboratorio-cierre.zip /private/Tetrada-V6-Paridad-cierre.jsonl.gz /private/Masters-V6-Notebook-2.zip
 
 The lab ZIP is hash pinned. Read it as data only. Of 11 traces, five belong
 to the requested reference. Exclude all six sensitivity cases. Feed identical
@@ -243,3 +243,21 @@ full_test.lua invokes the assembled Global against deterministic fake objects,
 simulates both seats, reloads after each first commit, completes a game and
 revokes visibility on seat change. The offline harness substitutes JSON
 decoding and native callbacks. It is not evidence of physical TTS acceptance.
+
+## Notebook V6.2 and interrupted transfers
+
+The full preview recognizes the exact shipped V6.1 body (official_v6_1.txt),
+title and Grey audience. It edits only a unique match by its native zero-based
+index. If a note has been edited, the new official tab is added separately.
+Private notes, including same-title notes, are preserved. Ambiguous duplicate
+legacy tabs are left for manual review. Current content includes the catalogue,
+projection, engine and body hashes. The full preview is for a fresh test slot,
+not an upgrade of a live game or an old in-flight checkpoint.
+
+An in-flight checkpoint binds each token GUID to its container. On reload, the
+pending GUID must be uniquely at the intended destination, every other token
+must match its recorded location and all 108 cards must match their projected
+zones. Failure pauses before another write. The last confirmed hit is drawn
+before returns. The UI reads the outcome on the reducer's return receipt,
+even when no tokens moved or an end effect added tokens. Synthetic tests
+cover empty start, last shield, end deposits and interrupted moves.

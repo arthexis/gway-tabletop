@@ -426,6 +426,7 @@ local function resolve(s,C,trace)
             trace[#trace].temporary=math.min(defense(i),math.max(0,p.delta))
         end
         local hits={0,0}
+        local outcome=s.winner and "terminal_before_draw" or "empty"
         while not s.winner and P[1].bag+P[2].bag>0 do
             s.seed=s.seed*48271%2147483647
             local i=s.seed%(P[1].bag+P[2].bag)<P[1].bag and 1 or 2
@@ -435,10 +436,17 @@ local function resolve(s,C,trace)
             record('extract',i,1)
             trace[#trace].target=3-i
             trace[#trace].circle=hits[i]<=defense(3-i) and hits[i] or 0
-            if hits[i]>defense(3-i) then hurt(3-i,i); break end
+            if hits[i]>defense(3-i) then
+                hurt(3-i,i)
+                outcome=s.winner and "terminal" or P[3-i].hit and "wound" or "prevented"
+                break
+            end
         end
         emit('end')
-        for i=1,2 do record('return',i,hits[i]) end
+        for i=1,2 do
+            record('return',i,hits[i])
+            trace[#trace].outcome=outcome
+        end
     end
     if s.phase=='opening' then
         for _,p in ipairs(P) do

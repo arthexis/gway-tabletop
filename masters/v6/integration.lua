@@ -66,11 +66,43 @@ local function reload()
     host=build(M,A,C,io)
     host.restore(clone(saved))
 end
+local tested=false
+local function interrupted()
+    local guid=saved.queue.pending
+    local op=saved.queue.ops[saved.queue.next]
+    local function rejected()
+        local trial=build(M,A,C,io)
+        assert(not pcall(trial.restore,clone(saved)))
+    end
+    local target=rows[op.to]
+    assert(target[#target].guid==guid)
+    local moved=table.remove(target)
+    rejected() -- in flight, cannot assume success
+    table.insert(target,moved)
+    local other=table.remove(rows.bowl2)
+    table.insert(rows.tray2,other)
+    rejected() -- pending arrived, unrelated GUID misplaced
+    table.insert(rows.bowl2,table.remove(rows.tray2))
+    table.insert(target,moved)
+    rejected() -- duplicate confirmation
+    table.remove(target)
+    local was=zones[1].index
+    zones[1].index=was+1
+    rejected() -- unrelated card
+    zones[1].index=was
+    local trial=build(M,A,C,io)
+    trial.restore(clone(saved))
+    zones[1].index=was+1
+    assert(not pcall(trial.step))
+    zones[1].index=was
+    tested=true
+end
 local function settle()
     for _=1,10000 do
         local phase=host.step()
         if phase=='ready' then return end
         if phase=='pending' then
+            if not tested then interrupted() end
             reload()
             assert(host.public().phase=='resolving')
             assert(host.step()=='confirmed')
@@ -106,5 +138,5 @@ for round=1,60 do
         settle()
     end
 end
-assert(host.public().winner and #zones==108)
+assert(tested and host.public().winner and #zones==108)
 print('host completed, winner',host.public().winner,'placements',placements)

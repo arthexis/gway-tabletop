@@ -21,16 +21,23 @@ def loader(raw):
         raise ValueError("unexpected literal boundary")
     return """local title="Masters V6 · Reglas"
 local body=[===[""" + body + """]===]
+local previous=nil
 function onLoad()
+    local old,current={},false
     for _,tab in ipairs(Notes.getNotebookTabs()) do
-        if tab.title==title then
-            if tab.color~='Grey' or tab.body~=body then
-                print('Masters V6: conflicto de Notebook. Se conserva la nota existente.')
-            end
-            return
+        if tab.title==title and tab.color=='Grey' then
+            if tab.body==body then current=true
+            elseif previous and tab.body==previous then table.insert(old,tab) end
         end
     end
-    Notes.addNotebookTab({title=title,body=body,color='Grey'})
+    if current then return end
+    if #old==1 and type(old[1].index)=='number' then
+        Notes.editNotebookTab({index=old[1].index,body=body})
+    elseif #old==0 then
+        Notes.addNotebookTab({title=title,body=body,color='Grey'})
+    else
+        print('Masters V6: versión anterior ambigua. Se conservan las notas.')
+    end
 end
 """
 

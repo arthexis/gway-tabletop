@@ -54,7 +54,9 @@ onLoad()
 assert(#tabs==2 and tabs[2].color=='Grey' and tabs[1].color=='Red')
 tabs[2].body='edited'
 onLoad()
-assert(#tabs==2 and tabs[2].body=='edited')
+assert(#tabs==3 and tabs[2].body=='edited' and tabs[3].body==body)
+onLoad()
+assert(#tabs==3)
 """, encoding="utf8")
         subprocess.run([sys.argv[1], str(path)], check=True)
 
@@ -94,3 +96,5 @@ assert(#tabs==2 and tabs[2].body=='edited')
         data=Path(folder)/'cards.lua'
         data.write_text('return '+lua(cards), encoding='utf8')
         subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data)],check=True)
+        for edge in ('empty','last'):
+            subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),edge],check=True)

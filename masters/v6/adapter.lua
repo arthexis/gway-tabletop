@@ -2,11 +2,14 @@
 -- The engine determines colour. The driver chooses a matching GUID, never re-rolls.
 local A={}
 function A.queue(trace)
-    local q={ops={},next=1,defense={},hits={0,0}}
+    local q={ops={},next=1,defense={},hits={0,0},results={},resultIndex=1}
     for _,e in ipairs(trace) do
         if e.kind=='defense' then
             q.defense[e.challenge]={q.defense[e.challenge] and q.defense[e.challenge][1],e}
             q.defense[e.challenge][e.seat]=e
+        end
+        if e.kind=='return' and e.seat==1 and e.outcome then
+            table.insert(q.results,{at=#q.ops+1,challenge=e.challenge,outcome=e.outcome})
         end
         if e.kind=='deposit' or e.kind=='extract' or e.kind=='return' then
             for u=1,e.n do
@@ -38,6 +41,7 @@ function A.reconcile(q,bags)
     if at~=op.to then return 'uncertain' end
     if op.kind=='extract' and op.circle and op.circle>0 then q.hits[op.target]=op.circle end
     if op.kind=='return' then q.hits={0,0} end
+    if q.inventory then q.inventory[q.pending]=op.to end
     q.pending=nil
     q.next=q.next+1
     return 'confirmed'
@@ -56,6 +60,7 @@ function A.step(q,bags,colors,checkpoint,present)
     for _,bag in pairs(bags) do
         if bag~=src and contains(bag,guid) then return 'ambiguous' end
     end
+    if q.inventory and q.inventory[guid]~=op.from then return 'ambiguous' end
     q.pending=guid
     assert(checkpoint(q))
     local pos=dst.getPosition()

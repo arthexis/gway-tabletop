@@ -177,26 +177,44 @@ local function refresh()
     lines(d,{0,0})
 end
 local pump
-local function later()
-    Wait.frames(function() if not paused and not pcall(pump) then stop() end end,2)
+local function later(frames)
+    Wait.frames(function() if not paused and not pcall(pump) then stop() end end,frames or 2)
 end
-pump=function()
-    if not authorized() then return stop() end
-    local q=saved.queue
-    local op=q.ops[q.next]
-    if op and op.circle~=nil then
+local messages={
+    empty='Bolsa agotada · sin herida',
+    wound='Herida recibida',
+    prevented='Herida evitada',
+    terminal='Fin de partida',
+    terminal_before_draw='Fin de partida · sin extracción'
+}
+local function confirmed(q,op)
+    if op.kind=='extract' then
         local d=q.defense[op.challenge]
         lines(d,q.hits)
         for i=1,2 do
             label(i,'Reto '..op.challenge..' · R '..(d[i].n-q.hits[i])..
                 (op.circle==0 and op.target==i and ' · desborde' or ''))
         end
+        later(10)
+    elseif op.kind=='return' then
+        lines(q.defense[op.challenge],q.hits)
+        later()
+    else later() end
+end
+pump=function()
+    if not authorized() then return stop() end
+    local q=saved.queue
+    local op=q.ops[q.next]
+    local result=q.results[q.resultIndex]
+    if not q.pending and result and result.at==q.next then
+        lines(q.defense[result.challenge],q.hits)
+        for i=1,2 do label(i,'Reto '..result.challenge..' · '..assert(messages[result.outcome])) end
+        q.resultIndex=q.resultIndex+1
+        later(55)
+        return
     end
-    if op and op.kind=='return' and q.next>1 then
-        local prior=q.ops[q.next-1]
-        if prior.kind=='extract' and prior.circle~=0 then
-            for i=1,2 do label(i,'Bolsa agotada · sin herida') end
-        end
+    if op and op.kind=='extract' then
+        lines(q.defense[op.challenge],q.hits)
     end
     local r=H.step()
     if r=='ready' then
@@ -204,14 +222,14 @@ pump=function()
         busy=false
         refresh()
     elseif r=='pending' then
-        Wait.condition(later,function()
+        Wait.condition(function() confirmed(q,op) end,function()
             if paused then return false end
             return H.step()=='confirmed'
         end,8,stop)
     elseif r=='cards-issued' then
         Wait.condition(later,function() return io.cardsMatch(H.zones()) end,4,stop)
     elseif r=='cards-confirmed' then show(H.zones(),false); later()
-    elseif r=='confirmed' then later()
+    elseif r=='confirmed' then confirmed(q,op)
     else stop() end
 end
 local function submit(button,color)
@@ -249,7 +267,7 @@ local function submit(button,color)
             objects[k].setRotation({0,180,0})
             objects[k].setInvisibleTo({})
         end
-        Wait.frames(later,35)
+        Wait.frames(function() later() end,35)
     else later() end
 end
 function confirm(button,color)

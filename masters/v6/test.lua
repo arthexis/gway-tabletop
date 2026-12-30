@@ -214,3 +214,19 @@ for _,enough in ipairs({true,false}) do
     state=commit(state,2,{state.players[2].hand[1]})
     for _,p in ipairs(state.players) do assert(p.bag==(enough and 2 or 0)) end
 end
+
+-- Empty at challenge start and a closing deposit after the final shield.
+for _,k in ipairs({1,2}) do C[k].power=0; C[k].effects={} end
+local empty,events=scenario({1},{2})
+local queue=A.queue(events)
+assert(#queue.ops==0 and queue.results[1].at==1 and queue.results[1].outcome=='empty')
+C[1].power=1
+C[1].effects={rule('end','power',3)}
+C[2].resistance=1
+local closing,log=scenario({1},{2})
+queue=A.queue(log)
+assert(queue.results[1].outcome=='empty' and closing.players[1].bag==3)
+local at=queue.results[1].at
+assert(queue.ops[at-1].kind=='deposit' and queue.ops[at].kind=='return')
+assert(queue.ops[2].circle==1)
+print('empty start, last circle and closing deposit passed')

@@ -1,5 +1,6 @@
 """Build an isolated two-seat local scene. No network or installed saves."""
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -41,6 +42,15 @@ No cambies de asiento. Una discrepancia de inventario pausa el ensayo.
 Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado.
 
 """+code[end:]
+    legacy=(HERE/'official_v6_1.txt').read_text(encoding='utf8').rstrip('\n')
+    if hashlib.sha256(legacy.encode()).hexdigest()!='b05dc8fc762d7628781903a64a79e284ff95d16581462d87cb5ef293a7251579':
+        raise ValueError('Unexpected previous rulebook')
+    header,rest=code.split('local body=[===[',1)
+    body,tail=rest.split(']===]',1)
+    digest=hashlib.sha256(body.encode()).hexdigest()
+    body+='\nNotebook V6.2 · SHA256 del contenido '+digest
+    code=header+'local body=[===['+body+']===]'+tail.replace(
+        'local previous=nil','local previous=[===['+legacy+']===]',1)
     rules=json.loads(raw)['cards']
     text={str(int(c['id'])):c['name']+' · '+c['effect_text'] for c in rules}
     encoded=json.dumps(text,ensure_ascii=False)

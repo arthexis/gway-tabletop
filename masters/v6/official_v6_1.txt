@@ -1,0 +1,44 @@
+MASTERS OF THE ART · V6
+Reglamento de prueba para dos curadores
+
+PREPARACIÓN
+Barajen los 108 Maestros. Cada curador mira en privado nueve cartas, elige una para su mano y guarda las ocho restantes como heridas ocultas. Roba otras cuatro. La mano inicial es de cinco. Empiecen con la bolsa común y el Archivo vacíos. Cada curador usa un color de fichas.
+
+TURNO Y REVELACIÓN
+Resuelvan el inicio del turno antes de elegir. Cada uno compromete en secreto un Maestro si tiene cartas. +1 Maestro permite una carta adicional opcional en la próxima selección. Esperen a que ambos estén listos y revelen juntos. «Hay» incluye las dos exhibiciones. «Tienes» mira la propia. Cuenten cada símbolo impreso, incluidas repeticiones.
+
+PODER Y BOLSA
+Al entrar en la exhibición, cada Maestro aporta una sola vez su Poder impreso en fichas del controlador. +N Poder agrega N fichas en ese instante. Si el texto indica al rival, usen su color. No repitan el aporte impreso al empezar otro Reto o turno.
+
+RESISTENCIA
+Sumen los Escudos impresos de los Maestros presentes. +N Resistencia concede N escudos neutrales temporales durante este turno. Una reducción se aplica al dispararse, con mínimo cero. No renueven bonos ni penalizaciones al volver a contar. Cubrir un escudo durante el Reto no es una reducción.
+
+RETO
+Tras revelar, comprueben una vez los Retos fijos. Jueguen el Reto base y luego los adicionales en cola. Apliquen primero los efectos de inicio de Reto. Saquen una ficha a la vez. Cada color cubre los escudos del contrario. La primera ficha que exceda su Resistencia causa una herida y detiene la extracción. Si la bolsa se agota antes, nadie recibe esa herida. Resuelvan el fin del Reto. Devuelvan las extraídas a sus tazones y liberen los círculos. Las demás permanecen en la bolsa. Tras la cola, resuelvan el cierre del turno una vez y jueguen los Retos que conceda.
+
+HERIDAS Y FIN DE PARTIDA
+Pasen las cartas de herida a la mano. No cuentan como robos. Una reserva en cero permite seguir jugando. Si falta una carta para cubrir una herida, el contrario gana, salvo salvamento aplicable. Al terminar, cancelen los efectos pendientes.
+
+ARCHIVO
+Los descartes y los Maestros destruidos van al Archivo común. Un descarte al azar sin cantidad es una carta. Para recuperar, retiren del Archivo una carta elegible. Respétense el destino y el controlador que indique la habilidad.
+
+DISPARADORES Y REEMPLAZOS
+Lean el momento y la condición de cada cláusula. En una misma herida, cada habilidad de reemplazo de cada fuente puede aplicarse una sola vez. Tras cada cambio vuelvan a comprobar las demás por ID ascendente. Artemisia convierte una herida en dos y Hals puede devolverlas a una sin reactivar a Artemisia. Solo cuentan robos y descartes efectivos. Al tomar varias heridas, incorporen el lote y resuelvan cada herida individual. La segunda Daga cruza el umbral una vez por turno.
+
+CRITERIOS DE ESTA PRUEBA, PENDIENTES DE RATIFICACIÓN
+En simultaneidad se usa ID ascendente y orden escrito. Un Maestro que vuelve a entrar aporta de nuevo. Los modificadores temporales duran todos los Retos del turno. A cero no hay reducción efectiva. Duncanson concede +2 por efecto de reducción, aunque quite dos escudos. El salvamento por exceso mortal se evalúa dentro de la misma herida.
+
+CONTROLES · DOS ASIENTOS PRIVADOS
+Blanco y Rojo representan las fichas blancas y negras. Ocupen los dos asientos
+antes de iniciar con Confirmar. Elige una carta de las nueve visibles en tu fila
+privada y suéltala en Invocación. Para retirarla, suéltala fuera. Pulsa Confirmar
+en tu tazón. Tras elegir ambos, juega desde tu fila de la misma manera.
+Las cartas comprometidas se revelan juntas. Azul indica escudos impresos y oro
+temporales. Espera a que termine la animación. Las cartas del Archivo están a
+la izquierda. Pasa el cursor por una carta pública para consultar su habilidad.
+No cambies de asiento. Una discrepancia de inventario pausa el ensayo.
+Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado.
+
+V6 · catálogo 034833cd326f6ddb5dd385e24ca57a6ab5b34c2deedc01d2c71494959d40946f
+proyección 0bfc3516aeae6a2fd58d6c3938a0e6de68c6cb050397f93bd00305a30f0ee8c2
+motor de referencia ffed48fa125bbe8d1ce0f0a2dc535180d09f75208d5348d424c0c0acec9ea738
