@@ -7,8 +7,8 @@ Run `py -3 prepare_local.py solo PATH_TO_NEW_SAVE.json` in the extracted package
 Use an unused slot and keep the local assets in place. Do not share saves,
 which include both hands. No Workshop or online assets are required.
 
-Choose White, leave Red vacant and click Confirmar at the white bowl.
-Drop one of nine reserve candidates in Invocación, then confirm. Subsequent
+Choose White, leave Red vacant and click Iniciar exhibición below the central bag.
+Drop one of nine reserve candidates in a marked slot or click +. Use − to withdraw before confirming. Subsequent
 decisions come from the hand. Wait for the challenge, impacts and returns.
 The native Notebook describes controls. A seat identity change pauses play.
 Solo and two-seat snapshots have separate table IDs. The saved second-seat
@@ -52,3 +52,25 @@ Physical acceptance remains separate. In a disposable save inspect the
 Notebook, simultaneous reveal, last impact and bowl returns. Save mid-transfer
 to another free slot and check inventory on reload. Privacy of two human
 seats needs independent ordinary clients and approved shared assets.
+
+## Tabletop Simulator 20.0.8 rehearsal
+
+The native Table_Hexagon loaded the same script and inventory that failed
+with Table_Rectangle. Use a new slot. Earlier prototypes have different
+layout IDs. Keep the old save if you need its state.
+
+ab0000 is the shared challenge bag. ab0001 and ab0002 are white and red
+reserves. The hidden ac0001 and ac0002 trays hold extracted pieces by
+color until the return operation verifies their GUIDs. There are 420 pieces
+per seat, no 50-piece rule. This is still a finite fixture. An Infinite bag
+would need an issuance and retirement ledger for newly cloned identities,
+including recovery during a pending transfer. Never substitute it in place.
+
+Each player's slot count follows their effective capacity before selection.
+Native hand capture is off for these cards. Color masks protect the opening
+row, hand and locked remaining wounds. The computer has no UI or human
+candidate list. The hover inspector uses the seat's own XML panel above
+default chat, only while the face and logical zone agree. Do not share saves
+or claim secrecy against host access. Inspect ordinary clients independently,
+including seat loss, changed chat size and reload. Board cards are 13% larger
+for symbol legibility. The source atlas remains untouched.

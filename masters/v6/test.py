@@ -91,6 +91,20 @@ assert(#tabs==3)
                 full.json,'loads',return_value={'cards':cards}):
             game=full.assemble(b'',source)
             solo=full.assemble(b'',source,solo=True)
+    for built in (game,solo):
+        import xml.etree.ElementTree as ET
+        panels=ET.fromstring('<root>'+built['XmlUI']+'</root>')
+        assert [p.get('visibility') for p in panels]==(['White'] if built is solo else ['White','Red'])
+        assert all(p.get('active')=='false' for p in panels)
+        assert all(e.get('raycastTarget')=='false' for p in panels for e in p.iter())
+        assert built['Table']=='Table_Hexagon'
+        top=built['ObjectStates']
+        guids=[v['GUID'] for o in top for v in [o,*o.get('ContainedObjects',[])]]
+        assert len(guids)==len(set(guids))==957
+        assert all(len(g)==6 and int(g,16)>=0 for g in guids)
+        assert all(not o['Hands'] and not o['Nickname'] and not o['Description']
+                   for o in top if o['Name']=='Card')
+        assert 'Iniciar exhibición' in built['LuaScript']
     assert sum(o['Name']=='Card' for o in game['ObjectStates'])==108
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/'global.lua'

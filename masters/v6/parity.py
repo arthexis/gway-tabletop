@@ -105,8 +105,12 @@ if __name__=='__main__':
         glob=Path(folder)/'global.lua'
         # Test-only access to local tables. The packaged chunk is untouched.
         glob.write_text(script+'\nreturn M,C\n',encoding='utf8')
+        current=Path(folder)/'current.lua'
+        current.write_text(script[:script.rindex("local colors={'White','Red'}")]+
+                           Path('full.lua').read_text(encoding='utf8')+'\nreturn M,C\n',encoding='utf8')
         for r in refs:
             print(r['example'],flush=True)
             path.write_text('return '+','.join(map(lua,[cards,fixture(r),ids,labels])),encoding='utf8')
             subprocess.run([binary,'parity.lua',str(path)],check=True)
             subprocess.run([binary,'full_test.lua',str(glob),str(path)],check=True)
+            subprocess.run([binary,'full_test.lua',str(current),str(path)],check=True)

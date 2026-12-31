@@ -25,7 +25,9 @@ JSON={encode=clone,decode=function(x)
     if index==1 then return C end
     if cardids then return index==2 and cardids or labels end
     if index==2 then local ids={};for k=1,108 do ids[k]=k end;return ids end
-    return {}
+    local fake={}
+    for k=1,108 do fake[tostring(k)]='Lab · '..string.rep('a',121) end
+    return fake
 end}
 local file=assert(io.open('official_v6_1.txt','r'))
 local old=file:read('*a'):gsub('%s+$','')
@@ -43,6 +45,9 @@ Notes={getNotebookTabs=function() return tabs end,
         edits=edits+1
     end,
     addNotebookTab=function(t) table.insert(tabs,t) end}
+local panel={}
+UI={setValue=function(id,value) panel[id]=value end,
+    show=function(id) panel[id]=true end,hide=function(id) panel[id]=false end}
 local pending={}
 local function settle()
     local steps=0
@@ -74,7 +79,15 @@ Wait={frames=function(fn,frames)
     condition=function(yes,test,_,no) table.insert(pending,function() if test() then yes() else no() end end) end}
 Player={White={seated=true,steam_id='one'},Red={seated=true,steam_id='two'}}
 if soloMode then Player.Red.seated=false end
+local frames
 Global={setVectorLines=function(t)
+    frames={0,0}
+    for _,line in ipairs(t) do
+        if #line.points==5 then
+            local seat=line.points[1][3]<0 and 1 or 2
+            frames[seat]=frames[seat]+1
+        end
+    end
     local previous=drawn
     drawn=0
     for _,line in ipairs(t) do if line.thickness==0.38 then drawn=drawn+1 end end
@@ -94,8 +107,9 @@ local function item(g)
     o.setRotation=function(v) o.is_face_down=v[3]==180 end
     o.setInvisibleTo=function(t) o.hidden=t end
     o.setLock=function(v) o.locked=v end
-    o.setDescription=function() end
-    o.createButton=function() end
+    o.setDescription=function(t) o.desc=t end
+    o.clearButtons=function() o.button=nil end
+    o.createButton=function(t) o.button=t end
     o.getObjects=function() return o.rows end
     o.putObject=function(x) table.insert(o.rows,{guid=x.getGUID()}) end
     o.takeObject=function(a)
@@ -128,7 +142,20 @@ local function reload()
 end
 math.random=function() return 91 end
 reload()
-confirm(objects.ab0001,'White')
+local center=objects.ab0000
+local legacy=fixture and not confirmWhite
+local function press(i,color)
+    if legacy then return confirm(objects['ab000'..i],color) end
+    return (i==1 and confirmWhite or confirmRed)(center,color)
+end
+if not legacy then
+    assert(center.button.label=='Iniciar exhibición')
+    assert(center.button.position[3]==(soloMode and -2.95 or 2.95))
+    press(1,'Red')
+    press(2,'White')
+    assert(onSave()=='')
+end
+press(1,'White')
 settle()
 local rounds=0
 for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
@@ -141,24 +168,101 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             for _,k in ipairs(data.players[2].hand) do
                 assert(#card(k).hidden==12 and not card(k).interactable)
             end
-            confirm(objects.ab0002,'Red')
+            press(2,'Red')
             assert(onSave().state.game.revision==data.revision)
+        end
+        if not legacy then
+            for seat,player in ipairs(data.players) do
+                for _,k in ipairs(player.board) do
+                    onObjectHover(color,card(k))
+                    assert(panel['inspect'..color])
+                    onObjectHover(color,nil)
+                    assert(not panel['inspect'..color])
+                end
+                assert(frames[seat]==(data.phase=='opening' and 1 or player.slots))
+                for _,id in ipairs(player.reserve) do
+                    local obj=card(id)
+                    assert(not obj.tooltip and obj.desc=='')
+                    assert(#obj.hidden==((soloMode and seat==2) and 12 or 11))
+                    for _,c in ipairs(obj.hidden) do
+                        assert((soloMode and seat==2) or c~=(seat==1 and 'White' or 'Red'))
+                    end
+                    if data.phase~='opening' then assert(obj.locked and not obj.interactable) end
+                end
+            end
         end
         local zone=data.phase=='opening' and p.reserve or p.hand
         if fixture then zone=fixture.commits[2*(turn-1)+i][2] end
         for j=1,math.min(p.slots,#zone) do
             local o=card(zone[j])
             assert(o.interactable and #o.hidden==11 and not o.is_face_down)
-            o.setPosition({(j-1)*1.5,1,i==1 and -8 or 8})
-            onObjectDrop(color,o)
+            local count=data.phase=='opening' and 1 or p.slots
+            local x=legacy and (j-1)*1.5 or (j-(count+1)/2)*1.72*math.min(1,6/count)
+            if not legacy and turn==1 then
+                assert(o.button.label=='+')
+                local rival=i==1 and 'Red' or 'White'
+                onObjectHover(rival,o)
+                assert(not panel['inspect'..rival])
+                onObjectHover(color,o)
+                assert(panel['inspect'..color] and panel['heading'..color]:find('V6.2',1,true))
+                if not fixture then assert(#panel['effect'..color]==121) end
+                Player[color].getHoverObject=function() return nil end
+                onUpdate()
+                assert(not panel['inspect'..color] and panel['effect'..color]=='')
+                chooseCard(o,i==1 and 'Red' or 'White')
+                assert(not o.is_face_down)
+                chooseCard(o,color)
+                settle()
+                assert(o.is_face_down and o.button.label=='-')
+                onObjectHover(color,o)
+                assert(not panel['inspect'..color])
+                chooseCard(o,color)
+                settle()
+                assert(not o.is_face_down)
+            end
+            if soloMode then chooseCard(o,color)
+            else
+                o.setPosition({x,1,i==1 and -8 or 8})
+                onObjectDrop(color,o)
+            end
             settle()
             assert(o.is_face_down)
         end
-        confirm(objects['ab000'..i],color)
+        press(i,color)
+        press(i,color)
         settle()
         raw=onSave()
         assert(raw.state.game.revision==data.revision+((soloMode and not raw.state.game.winner) and 2 or 1))
         if i==1 then reload(); assert(raw.state.game.revision==onSave().state.game.revision) end
+    end
+    if turn==1 and not legacy and not soloMode then
+        local actual=onSave()
+        for _,counts in ipairs({{1,2},{3,1},{4,3},{7,2}}) do
+            raw=clone(actual)
+            for n=1,2 do raw.state.game.players[n].slots=counts[n] end
+            reload()
+            assert(frames[1]==counts[1] and frames[2]==counts[2])
+            local hand=raw.state.game.players[1].hand
+            local used={}
+            for j=1,math.min(#hand,counts[1]) do
+                local o=card(hand[j])
+                chooseCard(o,'White')
+                settle()
+                assert(o.is_face_down and not used[o.p.x])
+                used[o.p.x]=true
+            end
+            raw=onSave()
+            reload()
+            assert(frames[1]==counts[1] and frames[2]==counts[2])
+            for j=1,math.min(#hand,counts[1]) do
+                local o=card(hand[j])
+                assert(o.is_face_down and used[o.p.x])
+                chooseCard(o,'White')
+                settle()
+            end
+        end
+        raw=actual
+        reload()
     end
     rounds=turn
 end

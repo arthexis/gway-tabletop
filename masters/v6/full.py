@@ -10,10 +10,24 @@ from table_preview import build, item
 
 def assemble(raw, source, *, solo=False):
     out = build(raw, source)
+    if out.get('XmlUI'):
+        raise ValueError('Expected empty Global UI')
+    out['XmlUI']=''.join(f"""
+<Panel id="inspect{seat}" visibility="{seat}" active="false" rectAlignment="LowerLeft"
+       offsetXY="18 320" width="390" height="146" color="#102134F7" raycastTarget="false">
+  <Text id="heading{seat}" rectAlignment="UpperLeft" offsetXY="14 -6" width="364"
+        height="34" color="#F9D489" fontSize="21" fontStyle="Bold" alignment="MiddleLeft"
+        raycastTarget="false" supportRichText="false"/>
+  <Text id="effect{seat}" rectAlignment="UpperLeft" offsetXY="14 -41" width="362"
+        height="100" fontSize="18" color="#FFFFFF" alignment="UpperLeft"
+        raycastTarget="false" supportRichText="false"/>
+</Panel>""" for seat in (['White'] if solo else ['White','Red']))
     out['SaveName'] = 'Masters V6 · partida privada · ensayo'
     objects = [o for o in out['ObjectStates'] if o['Name'] != 'Card']
     out['ObjectStates'] = objects
     for o in objects:
+        if o['Name']=='3DText':
+            o['Transform']['posZ']=10.1 if o['Transform']['posZ']>0 else -10.1
         if o['Name']=='ScriptingTrigger':
             o['Transform'].update(scaleX=10,scaleZ=3)
         if o['GUID'] in ('ab0001','ab0002'):
@@ -25,19 +39,18 @@ def assemble(raw, source, *, solo=False):
         card=deepcopy(c)
         card.update(item('Card', f'f0{k:04x}', (k%18-9)*0.65, (k//18-3)*0.85,
                          '',0.15,1.3,True))
-        card.update(Description='', GMNotes='', HideWhenFaceDown=True, Sticky=False)
+        card.update(Hands=False, Description='', GMNotes='', HideWhenFaceDown=True, Sticky=False)
         objects.append(card)
     code=out['LuaScript'].split('local CONFIG=')[0]
     start=code.index('CONTROLES')
     end=code.index('V6 · catálogo',start)
     code=code[:start]+"""CONTROLES · DOS ASIENTOS PRIVADOS
-Blanco y Rojo representan las fichas blancas y negras. Ocupen los dos asientos
-antes de iniciar con Confirmar. Elige una carta de las nueve visibles en tu fila
-privada y suéltala en Invocación. Para retirarla, suéltala fuera. Pulsa Confirmar
-en tu tazón. Tras elegir ambos, juega desde tu fila de la misma manera.
+Ocupen Blanco y Rojo. Pulsa Iniciar exhibición frente a la bolsa central.
+Elige una de las nueve cartas privadas con + o suéltala en una plaza.
+Usa − para retirarla. Confirma con Iniciar exhibición en tu lado. Tras elegir ambos, juega desde tu fila de la misma manera.
 Las cartas comprometidas se revelan juntas. Azul indica escudos impresos y oro
 temporales. Espera a que termine la animación. Las cartas del Archivo están a
-la izquierda. Pasa el cursor por una carta pública para consultar su habilidad.
+la izquierda. Pasa el cursor por una carta propia visible o pública para leer su efecto.
 No cambies de asiento. Una discrepancia de inventario pausa el ensayo.
 Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado.
 
@@ -56,13 +69,14 @@ Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado
         prefix,rest=code.split('local body=[===[',1)
         _,suffix=rest.split(']===]',1)
         body=body.split('CONTROLES')[0]+"""CONTROLES · SOLITARIO LOCAL
-Juega en Blanco y deja Rojo libre. Pulsa Confirmar en el tazón blanco.
-Elige una de las nueve cartas de tu fila y suéltala en Invocación. Antes de
-confirmar puedes retirarla. En los turnos siguientes selecciona de tu mano.
-La computadora juega las fichas negras. Antes de tu decisión elige por Poder,
+Juega en Blanco y deja Rojo libre. Pulsa Iniciar exhibición frente al centro.
+Elige una de las nueve cartas de tu fila con + o suéltala en una plaza. Antes de
+confirmar puedes retirarla con −. En los turnos siguientes selecciona de tu mano.
+La computadora juega las fichas rojas. Antes de tu decisión elige por Poder,
 después por Escudos y finalmente por ID ascendente. Usa las ranuras disponibles.
 Las cartas se revelan juntas. Espera los retornos antes de jugar de nuevo.
 Azul indica escudos impresos y oro temporales. Guarda en una ranura nueva.
+Pasa el cursor por tus cartas visibles o las públicas para leer el efecto.
 La partida es local y el guardado contiene ambas manos. No lo compartas.
 
 V6 · catálogo"""+body.split('V6 · catálogo',1)[1].split('\nNotebook V6.2')[0]
