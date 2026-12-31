@@ -177,6 +177,11 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
                     onObjectHover(color,card(k))
                     assert(panel['inspect'..color])
                     onObjectHover(color,nil)
+                    Player[color].getPointerPosition=function() return card(k).p end
+                    for _=1,5 do onUpdate() end
+                    assert(panel['inspect'..color])
+                    Player[color].getPointerPosition=nil
+                    onObjectHover(color,nil)
                     assert(not panel['inspect'..color])
                 end
                 assert(frames[seat]==(data.phase=='opening' and 1 or player.slots))
@@ -207,7 +212,8 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
                 assert(panel['inspect'..color] and panel['heading'..color]:find('V6.2',1,true))
                 if not fixture then assert(#panel['effect'..color]==121) end
                 Player[color].getHoverObject=function() return nil end
-                onUpdate()
+                for _,peer in pairs(Player) do peer.getHoverObject=function() return nil end end
+                for _=1,5 do onUpdate() end
                 assert(not panel['inspect'..color] and panel['effect'..color]=='')
                 chooseCard(o,i==1 and 'Red' or 'White')
                 assert(not o.is_face_down)

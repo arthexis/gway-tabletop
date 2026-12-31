@@ -184,10 +184,33 @@ function onObjectHover(color,o)
     UI.setValue('effect'..color,body)
     UI.show('inspect'..color)
 end
+-- TTS can omit hover events for non-interactable cards. Only hit-test
+-- locked visible board/reserve positions. Apply the same authorization twice.
+local tick=0
 function onUpdate()
-    for i,o in pairs(focus) do
+    tick=(tick+1)%5
+    if paused or busy or not authorized() then return clearFocus() end
+    if tick~=0 then return end
+    for i=1,(solo and 1 or 2) do
         local p=Player[colors[i]]
-        if not p or p.getHoverObject()~=o or not eligible(i,o) then dismiss(i) end
+        local o=p.getHoverObject()
+        if not o and p.getPointerPosition then
+            local at=p.getPointerPosition()
+            if at then
+                for k,v in ipairs(H.zones()) do
+                    if v.zone=='board1' or v.zone=='board2' or v.zone=='reserve'..i then
+                        local pos,s,down,audience=layout(k,v)
+                        if not down and (audience==0 or audience==i)
+                            and math.abs(at.x-pos[1])<s and math.abs(at.z-pos[3])<1.4*s then
+                            if o then o=nil; break end
+                            o=objects[k]
+                        end
+                    end
+                end
+            end
+        end
+        if o~=focus[i] then onObjectHover(colors[i],o)
+        elseif o and not eligible(i,o) then dismiss(i) end
     end
 end
 function io.cardsMatch(want)
@@ -347,6 +370,7 @@ local function submit(button,color)
         label(i,'Selecciona '..view.minimum..'–'..view.maximum)
         return
     end
+    label(i,'Resolviendo…')
     local secondSlots=capacity(3-i)
     local second=saved.game.players[3-i].ready
     for _,o in ipairs(objects) do o.interactable=false end
@@ -406,7 +430,9 @@ local function stage(color,obj,toggle)
         end
     end
     move(k,zone)
-    if not staged[k] and not removing then label(i,'Usa una plaza libre') end
+    if staged[k] then label(i,'Selección lista · Iniciar Reto')
+    elseif not removing then label(i,'Usa una plaza libre')
+    else refresh() end
     Wait.frames(function()
         if not paused and not busy and authorized() then show(H.zones(),true) end
     end,2)

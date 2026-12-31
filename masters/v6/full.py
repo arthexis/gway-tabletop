@@ -14,7 +14,7 @@ def assemble(raw, source, *, solo=False):
         raise ValueError('Expected empty Global UI')
     out['XmlUI']=''.join(f"""
 <Panel id="inspect{seat}" visibility="{seat}" active="false" rectAlignment="LowerLeft"
-       offsetXY="18 320" width="390" height="146" color="#102134F7" raycastTarget="false">
+       offsetXY="18 390" width="390" height="146" color="#102134F7" raycastTarget="false">
   <Text id="heading{seat}" rectAlignment="UpperLeft" offsetXY="14 -6" width="364"
         height="34" color="#F9D489" fontSize="21" fontStyle="Bold" alignment="MiddleLeft"
         raycastTarget="false" supportRichText="false"/>
