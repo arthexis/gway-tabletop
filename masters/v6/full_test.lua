@@ -3,7 +3,8 @@ local bind,check
 if fixture then
     bind,check=assert(loadfile('parity.lua'))(C,fixture)
 end
-local edge=arg[3]
+local soloMode=arg[3]=='solo'
+local edge=not soloMode and arg[3]
 if edge then
     for _,c in ipairs(C) do
         c.resistance=1
@@ -72,6 +73,7 @@ Wait={frames=function(fn,frames)
     end,
     condition=function(yes,test,_,no) table.insert(pending,function() if test() then yes() else no() end end) end}
 Player={White={seated=true,steam_id='one'},Red={seated=true,steam_id='two'}}
+if soloMode then Player.Red.seated=false end
 Global={setVectorLines=function(t)
     local previous=drawn
     drawn=0
@@ -131,9 +133,17 @@ settle()
 local rounds=0
 for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
     if onSave().state.game.winner then break end
-    for i,color in ipairs({'White','Red'}) do
+    for i,color in ipairs(soloMode and {'White'} or {'White','Red'}) do
         local data=onSave().state.game
         local p=data.players[i]
+        if soloMode then
+            assert(data.players[2].ready and not data.players[1].ready)
+            for _,k in ipairs(data.players[2].hand) do
+                assert(#card(k).hidden==12 and not card(k).interactable)
+            end
+            confirm(objects.ab0002,'Red')
+            assert(onSave().state.game.revision==data.revision)
+        end
         local zone=data.phase=='opening' and p.reserve or p.hand
         if fixture then zone=fixture.commits[2*(turn-1)+i][2] end
         for j=1,math.min(p.slots,#zone) do
@@ -147,8 +157,8 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
         confirm(objects['ab000'..i],color)
         settle()
         raw=onSave()
-        assert(raw.state.game.revision==data.revision+1)
-        if i==1 then reload() end
+        assert(raw.state.game.revision==data.revision+((soloMode and not raw.state.game.winner) and 2 or 1))
+        if i==1 then reload(); assert(raw.state.game.revision==onSave().state.game.revision) end
     end
     rounds=turn
 end

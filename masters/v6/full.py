@@ -8,7 +8,7 @@ from scene import HERE
 from table_preview import build, item
 
 
-def assemble(raw, source):
+def assemble(raw, source, *, solo=False):
     out = build(raw, source)
     out['SaveName'] = 'Masters V6 · partida privada · ensayo'
     objects = [o for o in out['ObjectStates'] if o['Name'] != 'Card']
@@ -51,6 +51,23 @@ Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado
     body+='\nNotebook V6.2 · SHA256 del contenido '+digest
     code=header+'local body=[===['+body+']===]'+tail.replace(
         'local previous=nil','local previous=[===['+legacy+']===]',1)
+    if solo:
+        out['SaveName']='Masters V6 · Solitario · prueba privada'
+        prefix,rest=code.split('local body=[===[',1)
+        _,suffix=rest.split(']===]',1)
+        body=body.split('CONTROLES')[0]+"""CONTROLES · SOLITARIO LOCAL
+Juega en Blanco y deja Rojo libre. Pulsa Confirmar en el tazón blanco.
+Elige una de las nueve cartas de tu fila y suéltala en Invocación. Antes de
+confirmar puedes retirarla. En los turnos siguientes selecciona de tu mano.
+La computadora juega las fichas negras. Antes de tu decisión elige por Poder,
+después por Escudos y finalmente por ID ascendente. Usa las ranuras disponibles.
+Las cartas se revelan juntas. Espera los retornos antes de jugar de nuevo.
+Azul indica escudos impresos y oro temporales. Guarda en una ranura nueva.
+La partida es local y el guardado contiene ambas manos. No lo compartas.
+
+V6 · catálogo"""+body.split('V6 · catálogo',1)[1].split('\nNotebook V6.2')[0]
+        body+='\nNotebook V6.2 · Solitario · '+hashlib.sha256(body.encode()).hexdigest()
+        code=prefix+'local body=[===['+body+']===]'+suffix
     rules=json.loads(raw)['cards']
     text={str(int(c['id'])):c['name']+' · '+c['effect_text'] for c in rules}
     encoded=json.dumps(text,ensure_ascii=False)
@@ -59,11 +76,16 @@ Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado
     code+='local CARD_IDS=JSON.decode([===['+json.dumps(deck['DeckIDs'])+']===])\n'
     code+='local labels=JSON.decode([===['+encoded+']===])\n'
     code+='local buildHost=(function()\n'+(HERE/'host.lua').read_text()+'\nend)()\n'
+    if solo:
+        code+='local solo=(function()\n'+(HERE/'solo.lua').read_text()+'\nend)()\n'
+    else:
+        code+='local solo=nil\n'
     out['LuaScript']=code+(HERE/'full.lua').read_text(encoding='utf8')
     return out
 
 
 if __name__=='__main__':
-    catalog,source,dest=map(Path,sys.argv[1:])
+    solo=sys.argv[1:2]==['--solo']
+    catalog,source,dest=map(Path,sys.argv[2:] if solo else sys.argv[1:])
     with dest.open('x',encoding='utf8') as f:
-        json.dump(assemble(catalog.read_bytes(),json.loads(source.read_bytes())),f,ensure_ascii=False)
+        json.dump(assemble(catalog.read_bytes(),json.loads(source.read_bytes()),solo=solo),f,ensure_ascii=False)

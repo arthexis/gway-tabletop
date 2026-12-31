@@ -81,6 +81,7 @@ assert(#tabs==3)
     import full
     if len(sys.argv)>2:
         game=full.assemble(Path(sys.argv[2]).read_bytes(), source)
+        solo=full.assemble(Path(sys.argv[2]).read_bytes(), source,solo=True)
     else:
         for i,c in enumerate(cards):
             c.update(id=str(i+1),name='Lab',effect_text='',symbols=[],resistance=0)
@@ -89,6 +90,7 @@ assert(#tabs==3)
                 table_preview,'compile_rules',return_value=cards), patch.object(
                 full.json,'loads',return_value={'cards':cards}):
             game=full.assemble(b'',source)
+            solo=full.assemble(b'',source,solo=True)
     assert sum(o['Name']=='Card' for o in game['ObjectStates'])==108
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/'global.lua'
@@ -98,3 +100,9 @@ assert(#tabs==3)
         subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data)],check=True)
         for edge in ('empty','last'):
             subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),edge],check=True)
+
+        assert solo["ObjectStates"]==game["ObjectStates"]
+        assert "SOLITARIO LOCAL" in solo["LuaScript"]
+        path.write_text(solo['LuaScript'], encoding='utf8')
+        subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'solo'],check=True)
+        subprocess.run([sys.argv[1],'solo_test.lua',str(data)],check=True)

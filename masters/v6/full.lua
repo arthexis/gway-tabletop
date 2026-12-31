@@ -46,7 +46,7 @@ end
 local H,saved,busy,paused
 local objects,ids,staged={},{},{}
 local hidden={'White','Brown','Red','Orange','Yellow','Green','Teal','Blue','Purple','Pink','Grey','Black'}
-local io={tableId='Masters-V6/'..C.pin,bags={},colors={}}
+local io={tableId=(solo and 'Masters-V6/solo-1/' or 'Masters-V6/')..C.pin,bags={},colors={}}
 local function label(i,text)
     local o=getObjectFromGUID('ae000'..i)
     if o and o.TextTool then o.TextTool.setValue(text) end
@@ -60,10 +60,12 @@ local function stop()
     for i=1,2 do label(i,'Pausa · comprobar estado') end
 end
 local function owner(i)
+    if solo and i==2 then return 'local:power-v1' end
     local p=Player[colors[i]]
     if p and p.seated and p.steam_id and p.steam_id~='' and p.steam_id~='0' then return p.steam_id end
 end
 local function authorized()
+    if solo and Player.Red and Player.Red.seated then return false end
     return saved and owner(1)==saved.owners[1] and owner(2)==saved.owners[2]
 end
 local function persist(s)
@@ -139,6 +141,10 @@ local function show(want,enabled)
         if visibility==0 then
             o.setDescription(labels[tostring(k)])
             o.setInvisibleTo({})
+        elseif solo and visibility==2 then
+            o.setInvisibleTo(hidden)
+            o.interactable=false
+            o.setLock(true)
         elseif visibility>0 then
             hide(visibility,o)
             local player=saved.game.players[visibility]
@@ -218,6 +224,17 @@ pump=function()
     end
     local r=H.step()
     if r=='ready' then
+        if solo then
+            local view=H.view(owner(2))
+            if view then
+                local ratings={}
+                for _,id in ipairs(view.candidates) do
+                    ratings[id]={power=C[id].power,resistance=C[id].resistance}
+                end
+                local choice=solo(view,ratings)
+                H.submit(owner(2),view.turn,view.phase,view.phase..'-'..view.turn,choice)
+            end
+        end
         show(H.zones(),true)
         busy=false
         refresh()
@@ -234,6 +251,7 @@ pump=function()
 end
 local function submit(button,color)
     local i=seat(color)
+    if solo and (i~=1 or (Player.Red and Player.Red.seated)) then return end
     if paused or busy or not i or button~=io.bags['bowl'..i] then return end
     if not saved then
         if not owner(1) or not owner(2) or owner(1)==owner(2) then
@@ -262,6 +280,15 @@ local function submit(button,color)
     busy=true
     H.submit(owner(i),view.turn,view.phase,view.phase..'-'..view.turn,chosen)
     if second and view.phase=='select' then
+        if solo then
+            for index,k in ipairs(second) do
+                local o=objects[k]
+                o.setScale({0.64,0.64,0.64})
+                o.setPosition({(index-(#second+1)/2)*1.5,1.4,8})
+                o.setRotation({0,0,0})
+                o.setInvisibleTo({})
+            end
+        end
         for k in pairs(staged) do
             objects[k].setLock(true)
             objects[k].setRotation({0,180,0})
@@ -275,7 +302,7 @@ function confirm(button,color)
 end
 function onObjectDrop(color,obj)
     local i,k=seat(color),ids[obj.getGUID()]
-    if not k or paused then return end
+    if not k or paused or (solo and i~=1) then return end
     if not authorized() or busy then return stop() end
     local zone=H.zones()[k]
     if not i or zone.zone~=hand(i) or saved.game.players[i].ready then return stop() end
@@ -322,9 +349,9 @@ function onLoad(raw)
     end
     for i=1,2 do
         for n=0,419 do io.colors[string.format('b%d%04x',i,n)]=i end
-        io.bags['bowl'..i].createButton({click_function='confirm',function_owner=Global,
-            label='Confirmar',position={0,1.2,0},width=1200,height=340,font_size=170})
-        label(i,'Invocación · Confirmar para iniciar')
+        if not solo or i==1 then io.bags['bowl'..i].createButton({click_function='confirm',function_owner=Global,
+            label='Confirmar',position={0,1.2,0},width=1200,height=340,font_size=170}) end
+        label(i,solo and i==2 and 'Computadora · Negro' or 'Invocación · Confirmar para iniciar')
     end
     lines({{n=0},{n=0}},{0,0})
     H=buildHost(M,A,C,io)
