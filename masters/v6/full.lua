@@ -127,19 +127,36 @@ local function persist(s)
 end
 io.persist=persist
 io.pristine=function() return not saved end
+local stock=420
+local issued={}
+function io.issue(op,register)
+    local bag=io.bags[op.from]
+    local p=bag.getPosition()
+    local name=op.seat==1 and 'go_game_piece_white' or 'go_game_piece_black'
+    spawnObject({type=name,position={p.x,p.y+2,p.z},sound=false,
+        callback_function=function(obj)
+            if paused or not authorized() then return stop() end
+            local guid=obj.getGUID()
+            if #guid~=6 or not guid:match('^%x+$') or obj.type~='GoPiece' then return stop() end
+            if not register(guid) then return end
+            issued[guid]=op.seat
+            obj.interactable=false
+            bag.putObject(obj)
+        end})
+end
 function io.tokensMatch(a,b)
-    local seen,n,total={},{0,0},{0,0}
+    local seen,n={},{0,0}
     for name,bag in pairs(io.bags) do
         for _,row in ipairs(bag.getObjects()) do
             local i=io.colors[row.guid]
             if not i or seen[row.guid] then return false end
             seen[row.guid]=true
-            total[i]=total[i]+1
             if name=='central' then n[i]=n[i]+1
             elseif name~='bowl'..i then return false end
         end
     end
-    return total[1]==420 and total[2]==420 and n[1]==a and n[2]==b
+    for guid in pairs(io.colors) do if not seen[guid] then return false end end
+    return n[1]==a and n[2]==b
 end
 local function hand(i)
     return saved.game.phase=='opening' and 'reserve'..i or 'hand'..i
@@ -389,6 +406,13 @@ pump=function()
         show(H.zones(),true)
         busy=false
         refresh()
+    elseif r=='issuing' then
+        Wait.condition(later,function()
+            if paused or not authorized() then return false end
+            local ok,status=pcall(H.step)
+            if not ok then stop(); return false end
+            return status=='stocked'
+        end,8,stop)
     elseif r=='pending' then
         Wait.condition(function() confirmed(q,op) end,function()
             if paused then return false end
@@ -503,13 +527,16 @@ local book=onLoad
 function onSave()
     if saved then
         local stage={}
-        for k,v in pairs(staged) do stage[tostring(k)]=v end
-        return JSON.encode({state=saved,stage=stage})
+        if not saved.cards then
+            for k,v in pairs(staged) do stage[tostring(k)]=v end
+        end
+        return JSON.encode({state=saved,stage=stage,issued=issued})
     end
     return ''
 end
 function onLoad(raw)
-    book()
+    UI.hide('inspectWhite')
+    if not solo then UI.hide('inspectRed') end
     counters(nil)
     for k=1,108 do
         local g=string.format('f0%04x',k)
@@ -517,10 +544,13 @@ function onLoad(raw)
         objects[k].setInvisibleTo(hidden)
         objects[k].tooltip=false
         objects[k].setDescription('')
-        assert(objects[k].getData().CardID==CARD_IDS[k],'card identity mismatch')
         ids[g]=k
     end
     conceal()
+    for k=1,108 do
+        assert(objects[k].getData().CardID==CARD_IDS[k],'card identity mismatch')
+    end
+    book()
     for name,g in pairs({central='ab0000',bowl1='ab0001',bowl2='ab0002',tray1='ac0001',tray2='ac0002'}) do
         io.bags[name]=assert(getObjectFromGUID(g))
         if name~='central' then
@@ -531,7 +561,7 @@ function onLoad(raw)
     for i=1,2 do
         local bowl=assert(getObjectFromGUID('aa005'..i))
         bowl.interactable=false
-        for n=0,419 do io.colors[string.format('b%d%04x',i,n)]=i end
+        for n=0,stock-1 do io.colors[string.format('b%d%04x',i,n)]=i end
         if not solo or i==1 then io.bags.central.createButton({click_function='confirm'..colors[i],function_owner=Global,
             label='Iniciar Reto',position={0,0.6,2.95*side(i)},rotation={0,i==1 and 180 or 0,0},
             width=2650,height=460,font_size=245}) end
@@ -542,7 +572,26 @@ function onLoad(raw)
     if raw and raw~='' then
         local data=JSON.decode(raw)
         saved=data.state
-        for k,v in pairs(data.stage or {}) do staged[tonumber(k)]=v end
+        if not authorized() then return stop() end
+        for g,i in pairs(data.issued or {}) do
+            if type(g)~='string' or #g~=6 or not g:match('^%x+$') or io.colors[g]
+                or (i~=1 and i~=2) then return stop() end
+            issued[g],io.colors[g]=i,i
+        end
+        local occupied={{},{}}
+        for key,v in pairs(saved.cards and {} or data.stage or {}) do
+            local k,i,n=tonumber(key),v.seat,v.slot
+            if not k or not objects[k] or staged[k] or not occupied[i] or (solo and i==2)
+                or type(n)~='number' or n%1~=0 or n<1 or n>capacity(i)
+                or occupied[i][n] then return stop() end
+            local player=saved.game.players[i]
+            local candidates=saved.game.phase=='opening' and player.reserve or player.hand
+            local own=false
+            for _,id in ipairs(candidates) do if id==k then own=true end end
+            if not own then return stop() end
+            staged[k]=v
+            occupied[i][n]=true
+        end
         busy=true
         if not pcall(H.restore,saved) then return stop() end
         later()

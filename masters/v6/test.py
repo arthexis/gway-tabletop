@@ -155,4 +155,6 @@ end
         path.write_text(solo['LuaScript'], encoding='utf8')
         subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'solo'],check=True)
         subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'case450'],check=True)
+        path.write_text(solo['LuaScript'].replace('local stock=420','local stock=1'), encoding='utf8')
+        subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'refill'],check=True)
         subprocess.run([sys.argv[1],'solo_test.lua',str(data)],check=True)

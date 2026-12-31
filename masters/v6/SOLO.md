@@ -60,10 +60,16 @@ with Table_Rectangle. Use a new slot. Earlier prototypes have different
 layout IDs. Keep the old save if you need its state.
 
 ab0000 is the shared challenge bag. aa0051 and aa0052 are locked native Go bowls. Seat White uses white stones and Red uses black. ab0001 and ab0002 are hidden GUID stores. The hidden ac0001 and ac0002 trays hold extracted pieces by
-color until the return operation verifies their GUIDs. There are 420 pieces
-per seat, no 50-piece rule. This is still a finite fixture. An Infinite bag
-would need an issuance and retirement ledger for newly cloned identities,
-including recovery during a pending transfer. Never substitute it in place.
+color until the return operation verifies their GUIDs. Each seat starts with 420 registered pieces. Only an empty, fully
+reconciled reserve with an outstanding deposit can request a new native
+Go piece. Journal its operation before spawning, then persist the returned
+GUID and verify arrival in the correct store before releasing the deposit.
+A missing callback or ambiguous location pauses play. On reload a registered
+stone already in its store resumes the same deposit once. Returned pieces
+are reused. There is no fixed gameplay cap, but growth depends on TTS
+resources and requires physical validation. The visible bowls do not mint
+tracked pieces. The refill test starts with one piece per color and checks
+duplicate callbacks, interrupted registration and private selection ownership.
 
 Each player's slot count follows their effective capacity before selection.
 Native hand capture is off for these cards. After Global loads, color masks protect the opening

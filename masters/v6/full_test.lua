@@ -3,7 +3,8 @@ local bind,check
 if fixture then
     bind,check=assert(loadfile('parity.lua'))(C,fixture)
 end
-local repro=arg[3]=='case450'
+local refill=arg[3]=='refill'
+local repro=arg[3]=='case450' or refill
 local soloMode=arg[3]=='solo' or repro
 local edge=not soloMode and arg[3]
 if edge then
@@ -160,7 +161,24 @@ for i=1,2 do
     item('aa005'..i)
     local bag=item('ab000'..i)
     item('ac000'..i)
-    for n=0,419 do table.insert(bag.rows,{guid=string.format('b%d%04x',i,n)}) end
+    for n=0,(refill and 0 or 419) do table.insert(bag.rows,{guid=string.format('b%d%04x',i,n)}) end
+end
+local spawned=0
+function spawnObject(params)
+    assert(refill)
+    local before=onSave().state.queue
+    local op=before.ops[before.next]
+    assert(before.issue.key==op.key and not before.issue.guid and op.kind=='deposit')
+    assert(params.type==(op.seat==1 and 'go_game_piece_white' or 'go_game_piece_black'))
+    spawned=spawned+1
+    local stone=item(string.format('c%05x',spawned))
+    stone.type='GoPiece'
+    params.callback_function(stone)
+    params.callback_function(stone)
+    local snapshot=onSave()
+    assert(snapshot.issued[stone.getGUID()]==op.seat)
+    assert(snapshot.state.queue.next==before.next)
+    assert(#objects['ab000'..op.seat].rows==1)
 end
 local raw
 local function reload()
@@ -193,6 +211,16 @@ local function drop(o,color,x,z)
     o.setPosition({x,1,z})
     onObjectDrop(color,o)
     settle()
+end
+if refill then
+    local original=onSave()
+    raw=clone(original)
+    raw.stage={[tostring(raw.state.game.players[2].reserve[1])]={seat=1,slot=1}}
+    reload()
+    assert(lastLabel:find('Pausa',1,true))
+    for k=1,108 do assert(#card(k).hidden==12 and not card(k).interactable) end
+    raw=original
+    reload()
 end
 local rounds=0
 for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
@@ -277,6 +305,22 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
         end
         press(i,color)
         press(i,color)
+        if refill and spawned==0 then
+            while #pending>0 and spawned==0 do table.remove(pending,1)() end
+            if spawned>0 then
+                pending={}
+                local registered=onSave()
+                local q=registered.state.queue
+                assert(q.issue.guid and q.inventory[q.issue.guid])
+                raw=clone(registered)
+                raw.state.queue.issue.guid=nil
+                reload()
+                assert(lastLabel:find('Pausa',1,true) and spawned==1)
+                raw=registered
+                reload()
+                assert(not lastLabel:find('Pausa',1,true))
+            end
+        end
         settle()
         raw=onSave()
         assert(raw.state.game.revision==data.revision+((soloMode and not raw.state.game.winner) and 2 or 1))
@@ -320,6 +364,10 @@ if edge then
 elseif fixture then check(onSave().state.game,'Global')
 else assert(onSave().state.game.winner) end
 assert(shown>0)
+if refill then
+    assert(spawned>0)
+    print('dynamic stone registration and reuse',spawned)
+end
 if fixture then assert(cleared>0) end
 Player.White.steam_id='stranger'
 onPlayerChangeColor()
