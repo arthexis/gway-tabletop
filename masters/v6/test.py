@@ -104,7 +104,7 @@ assert(#tabs==3)
         assert all(len(g)==6 and int(g,16)>=0 for g in guids)
         assert all(not o['Hands'] and not o['Nickname'] and not o['Description']
                    for o in top if o['Name']=='Card')
-        assert 'Iniciar exhibición' in built['LuaScript']
+        assert 'Iniciar Reto' in built['LuaScript']
     assert sum(o['Name']=='Card' for o in game['ObjectStates'])==108
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/'global.lua'

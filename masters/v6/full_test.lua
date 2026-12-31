@@ -149,7 +149,7 @@ local function press(i,color)
     return (i==1 and confirmWhite or confirmRed)(center,color)
 end
 if not legacy then
-    assert(center.button.label=='Iniciar exhibición')
+    assert(center.button.label=='Iniciar Reto')
     assert(center.button.position[3]==(soloMode and -2.95 or 2.95))
     press(1,'Red')
     press(2,'White')

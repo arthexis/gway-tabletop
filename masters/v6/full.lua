@@ -450,9 +450,9 @@ function onLoad(raw)
     for i=1,2 do
         for n=0,419 do io.colors[string.format('b%d%04x',i,n)]=i end
         if not solo or i==1 then io.bags.central.createButton({click_function='confirm'..colors[i],function_owner=Global,
-            label='Iniciar exhibición',position={0,0.6,2.95*side(i)},rotation={0,i==1 and 180 or 0,0},
+            label='Iniciar Reto',position={0,0.6,2.95*side(i)},rotation={0,i==1 and 180 or 0,0},
             width=2650,height=460,font_size=245}) end
-        label(i,solo and i==2 and 'Computadora · Rojo' or 'Invocación · Inicia la exhibición')
+        label(i,solo and i==2 and 'Computadora · Rojo' or 'Invocación · Iniciar Reto')
     end
     lines({{n=0},{n=0}},{0,0})
     H=buildHost(M,A,C,io)

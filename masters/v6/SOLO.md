@@ -7,7 +7,7 @@ Run `py -3 prepare_local.py solo PATH_TO_NEW_SAVE.json` in the extracted package
 Use an unused slot and keep the local assets in place. Do not share saves,
 which include both hands. No Workshop or online assets are required.
 
-Choose White, leave Red vacant and click Iniciar exhibición below the central bag.
+Choose White, leave Red vacant and click Iniciar Reto below the central bag.
 Drop one of nine reserve candidates in a marked slot or click +. Use − to withdraw before confirming. Subsequent
 decisions come from the hand. Wait for the challenge, impacts and returns.
 The native Notebook describes controls. A seat identity change pauses play.

@@ -45,9 +45,9 @@ def assemble(raw, source, *, solo=False):
     start=code.index('CONTROLES')
     end=code.index('V6 · catálogo',start)
     code=code[:start]+"""CONTROLES · DOS ASIENTOS PRIVADOS
-Ocupen Blanco y Rojo. Pulsa Iniciar exhibición frente a la bolsa central.
+Ocupen Blanco y Rojo. Pulsa Iniciar Reto frente a la bolsa central.
 Elige una de las nueve cartas privadas con + o suéltala en una plaza.
-Usa − para retirarla. Confirma con Iniciar exhibición en tu lado. Tras elegir ambos, juega desde tu fila de la misma manera.
+Usa − para retirarla. Confirma con Iniciar Reto en tu lado. Tras elegir ambos, juega desde tu fila de la misma manera.
 Las cartas comprometidas se revelan juntas. Azul indica escudos impresos y oro
 temporales. Espera a que termine la animación. Las cartas del Archivo están a
 la izquierda. Pasa el cursor por una carta propia visible o pública para leer su efecto.
@@ -69,7 +69,7 @@ Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado
         prefix,rest=code.split('local body=[===[',1)
         _,suffix=rest.split(']===]',1)
         body=body.split('CONTROLES')[0]+"""CONTROLES · SOLITARIO LOCAL
-Juega en Blanco y deja Rojo libre. Pulsa Iniciar exhibición frente al centro.
+Juega en Blanco y deja Rojo libre. Pulsa Iniciar Reto frente al centro.
 Elige una de las nueve cartas de tu fila con + o suéltala en una plaza. Antes de
 confirmar puedes retirarla con −. En los turnos siguientes selecciona de tu mano.
 La computadora juega las fichas rojas. Antes de tu decisión elige por Poder,
