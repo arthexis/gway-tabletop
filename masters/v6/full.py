@@ -25,14 +25,27 @@ def assemble(raw, source, *, solo=False):
     out['SaveName'] = 'Masters V6 · partida privada · ensayo'
     objects = [o for o in out['ObjectStates'] if o['Name'] != 'Card']
     out['ObjectStates'] = objects
-    for o in objects:
+    for o in list(objects):
+        if o['GUID']=='ab0000':
+            o.update(Nickname='Reto',ColorDiffuse=dict(r=.5,g=.5,b=.5))
         if o['Name']=='3DText':
             o['Transform']['posZ']=10.1 if o['Transform']['posZ']>0 else -10.1
         if o['Name']=='ScriptingTrigger':
             o['Transform'].update(scaleX=10,scaleZ=3)
         if o['GUID'] in ('ab0001','ab0002'):
             seat = int(o['GUID'][-1])
-            template=o['ContainedObjects'][0]
+            color='white' if seat==1 else 'black'
+            sign=-1 if seat==1 else 1
+            objects.append(item('go_game_bowl_'+color,f'aa005{seat}',sign*8,0,
+                                'Blancas' if seat==1 else 'Negras',.78))
+            o['Transform'].update(posX=sign*15,posZ=0,scaleX=.4,scaleY=.4,scaleZ=.4)
+            o['Nickname']=''
+            badge=item('3DText',f'ae001{seat}',sign*10.85,0,'',.75,1.45)
+            badge['Transform'].update(rotX=90,rotY=0 if solo or seat==1 else 180)
+            badge['Text']=dict(Text='',fontSize=52)
+            objects.append(badge)
+            template=item('go_game_piece_'+color,'',0,0,'',1,1.2)
+            template['Locked']=False
             o['ContainedObjects']=[dict(template,GUID=f'b{seat}{n:04x}') for n in range(420)]
     deck=source['ObjectStates'][0]
     for k,c in enumerate(deck['ContainedObjects'],1):
@@ -45,9 +58,9 @@ def assemble(raw, source, *, solo=False):
     start=code.index('CONTROLES')
     end=code.index('V6 · catálogo',start)
     code=code[:start]+"""CONTROLES · DOS ASIENTOS PRIVADOS
-Ocupen Blanco y Rojo. Pulsa Iniciar Reto frente a la bolsa central.
-Elige una de las nueve cartas privadas con + o suéltala en una plaza.
-Usa − para retirarla. Confirma con Iniciar Reto en tu lado. Tras elegir ambos, juega desde tu fila de la misma manera.
+Ocupen Blanco y Rojo (piedras blancas y negras). Pulsa Iniciar Reto frente a la bolsa central.
+Arrastra una de las nueve cartas privadas a una plaza dorada.
+Devuélvela a tu fila para retirarla. Confirma con Iniciar Reto en tu lado. Tras elegir ambos, juega desde tu fila de la misma manera.
 Las cartas comprometidas se revelan juntas. Azul indica escudos impresos y oro
 temporales. Espera a que termine la animación. Las cartas del Archivo están a
 la izquierda. Pasa el cursor por una carta propia visible o pública para leer su efecto.
@@ -70,9 +83,9 @@ Solo para pruebas privadas locales. El anfitrión puede inspeccionar el guardado
         _,suffix=rest.split(']===]',1)
         body=body.split('CONTROLES')[0]+"""CONTROLES · SOLITARIO LOCAL
 Juega en Blanco y deja Rojo libre. Pulsa Iniciar Reto frente al centro.
-Elige una de las nueve cartas de tu fila con + o suéltala en una plaza. Antes de
-confirmar puedes retirarla con −. En los turnos siguientes selecciona de tu mano.
-La computadora juega las fichas rojas. Antes de tu decisión elige por Poder,
+Arrastra una de las nueve cartas a una plaza dorada. Antes de
+confirmar puedes devolverla a tu fila. En los turnos siguientes selecciona de tu mano.
+La computadora juega las piedras negras. Antes de tu decisión elige por Poder,
 después por Escudos y finalmente por ID ascendente. Usa las ranuras disponibles.
 Las cartas se revelan juntas. Espera los retornos antes de jugar de nuevo.
 Azul indica escudos impresos y oro temporales. Guarda en una ranura nueva.
@@ -89,9 +102,9 @@ V6 · catálogo"""+body.split('V6 · catálogo',1)[1].split('\nNotebook V6.2')[0
         raise ValueError('unsafe text')
     code+='local CARD_IDS=JSON.decode([===['+json.dumps(deck['DeckIDs'])+']===])\n'
     code+='local labels=JSON.decode([===['+encoded+']===])\n'
-    code+='local buildHost=(function()\n'+(HERE/'host.lua').read_text()+'\nend)()\n'
+    code+='local buildHost=(function()\n'+(HERE/'host.lua').read_text(encoding='utf8')+'\nend)()\n'
     if solo:
-        code+='local solo=(function()\n'+(HERE/'solo.lua').read_text()+'\nend)()\n'
+        code+='local solo=(function()\n'+(HERE/'solo.lua').read_text(encoding='utf8')+'\nend)()\n'
     else:
         code+='local solo=nil\n'
     out['LuaScript']=code+(HERE/'full.lua').read_text(encoding='utf8')

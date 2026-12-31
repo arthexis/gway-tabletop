@@ -3,7 +3,8 @@ local bind,check
 if fixture then
     bind,check=assert(loadfile('parity.lua'))(C,fixture)
 end
-local soloMode=arg[3]=='solo'
+local repro=arg[3]=='case450'
+local soloMode=arg[3]=='solo' or repro
 local edge=not soloMode and arg[3]
 if edge then
     for _,c in ipairs(C) do
@@ -76,7 +77,14 @@ Wait={frames=function(fn,frames)
         end
         table.insert(pending,fn)
     end,
-    condition=function(yes,test,_,no) table.insert(pending,function() if test() then yes() else no() end end) end}
+    condition=function(yes,test,_,no)
+        local attempts=0
+        local function poll()
+            attempts=attempts+1
+            if test() then yes() elseif attempts<4 then table.insert(pending,poll) else no() end
+        end
+        table.insert(pending,poll)
+    end}
 Player={White={seated=true,steam_id='one'},Red={seated=true,steam_id='two'}}
 if soloMode then Player.Red.seated=false end
 local frames
@@ -95,6 +103,7 @@ Global={setVectorLines=function(t)
 end}
 local objects={}
 function getObjectFromGUID(id) return objects[id] end
+local badges={}
 local function item(g)
     local o={rows={},is_face_down=true}
     objects[g]=o
@@ -102,7 +111,24 @@ local function item(g)
     o.getData=function() return {CardID=cardids and cardids[tonumber(g:sub(3),16)] or tonumber(g:sub(3),16)} end
     o.setScale=function() end
     o.setPosition=function(v) o.p={x=v[1],y=v[2],z=v[3]} end
-    o.setPositionSmooth=o.setPosition
+    o.setPositionSmooth=function(v,collide,fast)
+        local q=onSave().state.queue
+        local op=q.ops[q.next]
+        if confirmWhite then
+            assert(q.pending==g and not collide)
+            assert(fast==(op.kind=='deposit'))
+            local remaining={0,0}
+            for j=q.next,#q.ops do
+                local e=q.ops[j]
+                if e.kind~='deposit' then break end
+                remaining[e.seat]=remaining[e.seat]+1
+            end
+            for i=1,2 do
+                assert(badges[i]==(remaining[i]>0 and '+'..remaining[i] or ''))
+            end
+        end
+        o.setPosition(v)
+    end
     o.getPosition=function() return o.p end
     o.setRotation=function(v) o.is_face_down=v[3]==180 end
     o.setInvisibleTo=function(t) o.hidden=t end
@@ -126,6 +152,8 @@ for i=1,108 do item(string.format('f0%04x',i)) end
 item('ab0000')
 for i=1,2 do item('ae000'..i).TextTool={setValue=function(t) lastLabel=t end} end
 for i=1,2 do
+    item('ae001'..i).TextTool={setValue=function(t) badges[i]=t end}
+    item('aa005'..i)
     local bag=item('ab000'..i)
     item('ac000'..i)
     for n=0,419 do table.insert(bag.rows,{guid=string.format('b%d%04x',i,n)}) end
@@ -140,7 +168,7 @@ local function reload()
     assert(#tabs==4 and edits==1 and tabs[1].body==old and tabs[2].body=='Notas')
     assert(tabs[4].body==old..' editado')
 end
-math.random=function() return 91 end
+math.random=function() return repro and 6357309 or 91 end
 reload()
 local center=objects.ab0000
 local legacy=fixture and not confirmWhite
@@ -157,6 +185,11 @@ if not legacy then
 end
 press(1,'White')
 settle()
+local function drop(o,color,x,z)
+    o.setPosition({x,1,z})
+    onObjectDrop(color,o)
+    settle()
+end
 local rounds=0
 for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
     if onSave().state.game.winner then break end
@@ -166,7 +199,7 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
         if soloMode then
             assert(data.players[2].ready and not data.players[1].ready)
             for _,k in ipairs(data.players[2].hand) do
-                assert(#card(k).hidden==12 and not card(k).interactable)
+                assert(#card(k).hidden==12 and not card(k).interactable and card(k).is_face_down)
             end
             press(2,'Red')
             assert(onSave().state.game.revision==data.revision)
@@ -197,6 +230,11 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             end
         end
         local zone=data.phase=='opening' and p.reserve or p.hand
+        if repro and #zone>0 then
+            zone=clone(zone)
+            local slot=turn==1 and 5 or turn==2 and 2 or #zone
+            zone[1],zone[slot]=zone[slot],zone[1]
+        end
         if fixture then zone=fixture.commits[2*(turn-1)+i][2] end
         for j=1,math.min(p.slots,#zone) do
             local o=card(zone[j])
@@ -204,7 +242,7 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             local count=data.phase=='opening' and 1 or p.slots
             local x=legacy and (j-1)*1.5 or (j-(count+1)/2)*1.72*math.min(1,6/count)
             if not legacy and turn==1 then
-                assert(o.button.label=='+')
+                assert(not o.button)
                 local rival=i==1 and 'Red' or 'White'
                 onObjectHover(rival,o)
                 assert(not panel['inspect'..rival])
@@ -215,23 +253,20 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
                 for _,peer in pairs(Player) do peer.getHoverObject=function() return nil end end
                 for _=1,5 do onUpdate() end
                 assert(not panel['inspect'..color] and panel['effect'..color]=='')
-                chooseCard(o,i==1 and 'Red' or 'White')
-                assert(not o.is_face_down)
-                chooseCard(o,color)
-                settle()
-                assert(o.is_face_down and o.button.label=='-')
+                local sign=i==1 and -1 or 1
+                local before=o.p
+                drop(o,color,9,0)
+                assert(not o.is_face_down and o.p.x==before.x and o.p.z==before.z)
+                drop(o,color,x,8*sign)
+                assert(o.is_face_down and not o.button)
+                drop(o,color,9,0)
+                assert(o.is_face_down and o.p.x==x and o.p.z==8*sign)
                 onObjectHover(color,o)
                 assert(not panel['inspect'..color])
-                chooseCard(o,color)
-                settle()
+                drop(o,color,0,12*sign)
                 assert(not o.is_face_down)
             end
-            if soloMode then chooseCard(o,color)
-            else
-                o.setPosition({x,1,i==1 and -8 or 8})
-                onObjectDrop(color,o)
-            end
-            settle()
+            drop(o,color,x,i==1 and -8 or 8)
             assert(o.is_face_down)
         end
         press(i,color)
@@ -252,7 +287,7 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             local used={}
             for j=1,math.min(#hand,counts[1]) do
                 local o=card(hand[j])
-                chooseCard(o,'White')
+                drop(o,'White',(j-(counts[1]+1)/2)*1.72*math.min(1,6/counts[1]),-8)
                 settle()
                 assert(o.is_face_down and not used[o.p.x])
                 used[o.p.x]=true
@@ -263,7 +298,7 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             for j=1,math.min(#hand,counts[1]) do
                 local o=card(hand[j])
                 assert(o.is_face_down and used[o.p.x])
-                chooseCard(o,'White')
+                drop(o,'White',0,-12)
                 settle()
             end
         end

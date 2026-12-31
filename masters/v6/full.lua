@@ -10,9 +10,11 @@ local function seat(color)
     for i,c in ipairs(colors) do if c==color then return i end end
 end
 local function side(i) return i==1 and -1 or 1 end
-local function point(i,n)
-    local z=side(i)
-    return {((n-1)%14-6.5)*0.81,1.16,z*(4.0+math.floor((n-1)/14)*0.81)}
+local function point(i,n,count)
+    local row=math.floor((n-1)/12)
+    local width=math.min(12,(count or 1)-12*row)
+    local x=((n-1)%12-(width-1)/2)*0.79
+    return {x,1.16,side(i)*(4.12+row*0.76)}
 end
 local H,saved,busy,paused
 local function capacity(i)
@@ -39,7 +41,7 @@ local function lines(def,hits)
         end
         local d=def[i]
         for n=1,d.n do
-            local p=point(i,n)
+            local p=point(i,n,d.n)
             local ring={}
             for k=0,24 do
                 local a=k*math.pi/12
@@ -48,7 +50,7 @@ local function lines(def,hits)
             local rgb=n>d.n-d.temporary and {1,0.68,0.16} or {0.42,0.84,1}
             table.insert(out,{points=ring,color=rgb,thickness=0.055})
             if n<=hits[i] then
-                local chip=i==1 and {0.88,0.12,0.1} or {1,1,1}
+                local chip=i==1 and {0.03,0.03,0.03} or {1,1,1}
                 table.insert(out,{points={{p[1]-0.05,p[2]+0.04,p[3]},
                     {p[1]+0.05,p[2]+0.04,p[3]}},color=chip,thickness=0.38})
             end
@@ -81,10 +83,30 @@ local function conceal()
     clearFocus()
     for _,o in ipairs(objects) do o.interactable=false; o.setInvisibleTo(hidden) end
 end
+-- Only count the current uninterrupted batch, never later triggered effects.
+local function counters(q)
+    local left={0,0}
+    if q then
+        local result=q.results[q.resultIndex]
+        for j=q.next,#q.ops do
+            local op=q.ops[j]
+            if op.kind~='deposit' or (result and j>=result.at) then break end
+            left[op.seat]=left[op.seat]+1
+        end
+    end
+    for i=1,2 do
+        local obj=getObjectFromGUID('ae001'..i)
+        if obj and obj.TextTool then
+            obj.interactable=false
+            obj.TextTool.setValue(left[i]>0 and '+'..left[i] or '')
+        end
+    end
+end
 local function stop()
+    counters(nil)
     paused=true
     conceal()
-    for i=1,2 do label(i,'Pausa · comprobar estado') end
+    for i=1,2 do label(i,'Pausa · comprobar estado'..(saved and saved.queue.pending and ' · '..saved.queue.next or '')) end
 end
 local function owner(i)
     if solo and i==2 then return 'local:power-v1' end
@@ -129,10 +151,10 @@ local function layout(k,v)
         local player=saved.game.players[i]
         local count=#player[saved.game.phase=='opening' and 'reserve' or 'hand']
         local scale=math.min(1,9/count)
-        return {(n-(count-1)/2)*1.46*scale,1.4,12*side(i)},0.59*scale,false,i
+        return {(n-(count-1)/2)*1.46*scale,1.4,12*side(i)},0.59*scale,solo and i==2 or false,i
     end
     if i and z=='reserve'..i then
-        return {(6.3+(n%4)*1.04)*-side(i),1.4,(6.8+math.floor(n/4)*1.52)*side(i)},0.4,false,i
+        return {(6.3+(n%4)*1.04)*-side(i),1.4,(6.8+math.floor(n/4)*1.52)*side(i)},0.4,solo and i==2 or false,i
     end
     if i and z=='board'..i then
         return {((n%5)-2)*1.65+9*side(i),1.4,(5+2.25*math.floor(n/5))*side(i)},0.61,false,0
@@ -239,26 +261,49 @@ local function show(want,enabled)
             hide(visibility,o)
             local player=saved.game.players[visibility]
             local free=enabled and not player.ready and not saved.game.winner and v.zone==hand(visibility)
-            if free then
-                o.createButton({click_function='chooseCard',function_owner=Global,
-                    position={0,staged[k] and -0.15 or 0.15,0},rotation={0,0,staged[k] and 180 or 0},
-                    label=staged[k] and '-' or '+',width=400,height=400,font_size=330})
-            end
             o.use_gravity=false
             o.setLock(not free)
             o.interactable=free
         end
     end
 end
+local function bowlPosition(i)
+    return getObjectFromGUID('aa005'..i).getPosition()
+end
+function io.origin(op)
+    if op.kind=='deposit' then return bowlPosition(op.seat) end
+    if op.kind=='return' then
+        local p=point(3-op.seat,1)
+        return {x=p[1],y=0,z=p[3]}
+    end
+    return io.bags.central.getPosition()
+end
 function io.present(obj,op,finish)
-    local p=op.circle==0 and {0,2.5,2*side(op.target)} or point(op.target,op.circle)
-    p[2]=1.55
+    local p
+    if op.kind=='extract' then
+        local d=saved.queue.defense[op.challenge][op.target]
+        p=op.circle==0 and {5,1.55,4.12*side(op.target)} or point(op.target,op.circle,d.n)
+        p[2]=1.55
+    else
+        local dst=op.kind=='deposit' and io.bags.central.getPosition() or bowlPosition(op.seat)
+        -- Go bowls can absorb a stone before the ledger sees it.
+        -- Approach the inside rim from above, then hand off out of sight.
+        p={dst.x-(op.kind=='return' and 1.85*side(op.seat) or 0),dst.y+2.4,dst.z}
+    end
+    obj.interactable=false
     obj.use_gravity=false
-    obj.setPositionSmooth(p,false,true)
+    obj.setPositionSmooth(p,false,op.kind=='deposit')
     Wait.condition(function()
         if paused then return end
-        obj.use_gravity=true
-        finish()
+        Wait.frames(function()
+            if paused then return end
+            if op.kind~='deposit' then
+                local sink=io.bags[op.to].getPosition()
+                obj.setPosition({sink.x,sink.y+2,sink.z})
+            end
+            obj.use_gravity=true
+            finish()
+        end,op.kind=='extract' and 10 or 2)
     end,function()
         local v=obj.getPosition()
         return math.abs(v.x-p[1])+math.abs(v.y-p[2])+math.abs(v.z-p[3])<0.18
@@ -300,7 +345,7 @@ local function confirmed(q,op)
     elseif op.kind=='return' then
         lines(q.defense[op.challenge],q.hits)
         later()
-    else later() end
+    else counters(q); later(1) end
 end
 pump=function()
     if not authorized() then return stop() end
@@ -317,6 +362,7 @@ pump=function()
     if op and op.kind=='extract' then
         lines(q.defense[op.challenge],q.hits)
     end
+    if op and op.kind=='deposit' then counters(q) end
     local r=H.step()
     if r=='ready' then
         if solo then
@@ -402,43 +448,41 @@ end
 function confirmRed(button,color)
     if color=='Red' and not pcall(submit,button,color) then stop() end
 end
-local function stage(color,obj,toggle)
+function onObjectDrop(color,obj)
     local i,k=seat(color),ids[obj.getGUID()]
     if not k or paused or (solo and i~=1) then return end
-    if toggle and (not i or busy or not authorized() or not obj.interactable) then return end
     if not authorized() or busy then return stop() end
     local zone=H.zones()[k]
     if not i or zone.zone~=hand(i) or saved.game.players[i].ready then
-        if not toggle then stop() end
+        if not match(k,zone) then stop() end
         return
     end
     obj.setLock(true)
     local player=Player[color]
     local p=player.getPointerPosition and player.getPointerPosition() or obj.getPosition()
-    local removing=toggle and staged[k]
-    staged[k]=nil
+    local removing=staged[k] and math.abs(p.z-side(i)*12)<1.4 and math.abs(p.x)<=7
+    if removing then staged[k]=nil end
+    local accepted=false
     local count=capacity(i)
     for slot=1,count do
         local x,s=plaza(count,slot)
         if removing then break end
-        if toggle or (math.abs(p.x-x)<=0.86*s and math.abs(p.z-side(i)*8)<=1.2*s) then
+        if (math.abs(p.x-x)<=0.86*s and math.abs(p.z-side(i)*8)<=1.2*s) then
             local free=true
-            for _,v in pairs(staged) do
-                if v.seat==i and v.slot==slot then free=false end
+            for other,v in pairs(staged) do
+                if other~=k and v.seat==i and v.slot==slot then free=false end
             end
-            if free then staged[k]={seat=i,slot=slot}; break end
+            if free then accepted=true; staged[k]={seat=i,slot=slot}; break end
         end
     end
     move(k,zone)
-    if staged[k] then label(i,'Selección lista · Iniciar Reto')
+    if accepted then label(i,'Selección lista · Iniciar Reto')
     elseif not removing then label(i,'Usa una plaza libre')
     else refresh() end
     Wait.frames(function()
         if not paused and not busy and authorized() then show(H.zones(),true) end
     end,2)
 end
-function chooseCard(obj,color) stage(color,obj,true) end
-function onObjectDrop(color,obj) stage(color,obj,false) end
 function onPlayerChangeColor()
     if saved and not authorized() then stop() end
 end
@@ -456,6 +500,7 @@ function onSave()
 end
 function onLoad(raw)
     book()
+    counters(nil)
     for k=1,108 do
         local g=string.format('f0%04x',k)
         objects[k]=assert(getObjectFromGUID(g))
@@ -468,17 +513,19 @@ function onLoad(raw)
     conceal()
     for name,g in pairs({central='ab0000',bowl1='ab0001',bowl2='ab0002',tray1='ac0001',tray2='ac0002'}) do
         io.bags[name]=assert(getObjectFromGUID(g))
-        if name:sub(1,4)=='tray' then
+        if name~='central' then
             io.bags[name].interactable=false
             io.bags[name].setInvisibleTo(hidden)
         end
     end
     for i=1,2 do
+        local bowl=assert(getObjectFromGUID('aa005'..i))
+        bowl.interactable=false
         for n=0,419 do io.colors[string.format('b%d%04x',i,n)]=i end
         if not solo or i==1 then io.bags.central.createButton({click_function='confirm'..colors[i],function_owner=Global,
             label='Iniciar Reto',position={0,0.6,2.95*side(i)},rotation={0,i==1 and 180 or 0,0},
             width=2650,height=460,font_size=245}) end
-        label(i,solo and i==2 and 'Computadora · Rojo' or 'Invocación · Iniciar Reto')
+        label(i,solo and i==2 and 'Computadora · Negras' or 'Invocación · Iniciar Reto')
     end
     lines({{n=0},{n=0}},{0,0})
     H=buildHost(M,A,C,io)

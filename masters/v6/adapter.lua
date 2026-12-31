@@ -46,7 +46,7 @@ function A.reconcile(q,bags)
     q.next=q.next+1
     return 'confirmed'
 end
-function A.step(q,bags,colors,checkpoint,present)
+function A.step(q,bags,colors,checkpoint,present,origin)
     if q.pending then return 'reconcile' end
     local op=q.ops[q.next]
     if not op then return 'complete' end
@@ -63,9 +63,9 @@ function A.step(q,bags,colors,checkpoint,present)
     if q.inventory and q.inventory[guid]~=op.from then return 'ambiguous' end
     q.pending=guid
     assert(checkpoint(q))
-    local pos=dst.getPosition()
+    local pos=origin and origin(op) or dst.getPosition()
     local once=false
-    src.takeObject({guid=guid,position={pos.x,pos.y+2,pos.z},smooth=true,
+    src.takeObject({guid=guid,position={pos.x,pos.y+2,pos.z},smooth=not origin,
         callback_function=function(obj)
             if once or q.pending~=guid or q.ops[q.next]~=op or obj.getGUID()~=guid then return end
             once=true
@@ -74,7 +74,7 @@ function A.step(q,bags,colors,checkpoint,present)
                     dst.putObject(obj)
                 end
             end
-            if present and op.circle then present(obj,op,finish) else finish() end
+            if present and (op.circle or origin) then present(obj,op,finish) else finish() end
         end})
     return 'pending'
 end

@@ -100,7 +100,13 @@ assert(#tabs==3)
         assert built['Table']=='Table_Hexagon'
         top=built['ObjectStates']
         guids=[v['GUID'] for o in top for v in [o,*o.get('ContainedObjects',[])]]
-        assert len(guids)==len(set(guids))==957
+        assert len(guids)==len(set(guids))==961
+        pieces={o['GUID']:o for o in built['ObjectStates']}
+        assert pieces['ab0000']['ColorDiffuse']==dict(r=.5,g=.5,b=.5)
+        for seat,color in enumerate(('white','black'),1):
+            assert pieces[f'aa005{seat}']['Name']=='go_game_bowl_'+color
+            stones=pieces[f'ab000{seat}']['ContainedObjects']
+            assert len(stones)==420 and all(s['Name']=='go_game_piece_'+color for s in stones)
         assert all(len(g)==6 and int(g,16)>=0 for g in guids)
         assert all(not o['Hands'] and not o['Nickname'] and not o['Description']
                    for o in top if o['Name']=='Card')
@@ -115,8 +121,10 @@ assert(#tabs==3)
         for edge in ('empty','last'):
             subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),edge],check=True)
 
-        assert solo["ObjectStates"]==game["ObjectStates"]
+        assert [o for o in solo["ObjectStates"] if o["GUID"]!="ae0012"]==[
+            o for o in game["ObjectStates"] if o["GUID"]!="ae0012"]
         assert "SOLITARIO LOCAL" in solo["LuaScript"]
         path.write_text(solo['LuaScript'], encoding='utf8')
         subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'solo'],check=True)
+        subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),'case450'],check=True)
         subprocess.run([sys.argv[1],'solo_test.lua',str(data)],check=True)

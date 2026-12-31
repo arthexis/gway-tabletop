@@ -8,7 +8,7 @@ Use an unused slot and keep the local assets in place. Do not share saves,
 which include both hands. No Workshop or online assets are required.
 
 Choose White, leave Red vacant and click Iniciar Reto below the central bag.
-Drop one of nine reserve candidates in a marked slot or click +. Use − to withdraw before confirming. Subsequent
+Drag one of nine reserve candidates into a gold slot. Return it to your private row to withdraw before confirming. Subsequent
 decisions come from the hand. Wait for the challenge, impacts and returns.
 The native Notebook describes controls. A seat identity change pauses play.
 Solo and two-seat snapshots have separate table IDs. The saved second-seat
@@ -59,18 +59,44 @@ The native Table_Hexagon loaded the same script and inventory that failed
 with Table_Rectangle. Use a new slot. Earlier prototypes have different
 layout IDs. Keep the old save if you need its state.
 
-ab0000 is the shared challenge bag. ab0001 and ab0002 are white and red
-reserves. The hidden ac0001 and ac0002 trays hold extracted pieces by
+ab0000 is the shared challenge bag. aa0051 and aa0052 are locked native Go bowls. Seat White uses white stones and Red uses black. ab0001 and ab0002 are hidden GUID stores. The hidden ac0001 and ac0002 trays hold extracted pieces by
 color until the return operation verifies their GUIDs. There are 420 pieces
 per seat, no 50-piece rule. This is still a finite fixture. An Infinite bag
 would need an issuance and retirement ledger for newly cloned identities,
 including recovery during a pending transfer. Never substitute it in place.
 
 Each player's slot count follows their effective capacity before selection.
-Native hand capture is off for these cards. Color masks protect the opening
+Native hand capture is off for these cards. After Global loads, color masks protect the opening
 row, hand and locked remaining wounds. The computer has no UI or human
 candidate list. The hover inspector uses the seat's own XML panel above
 default chat, only while the face and logical zone agree. Do not share saves
 or claim secrecy against host access. Inspect ordinary clients independently,
 including seat loss, changed chat size and reload. Board cards are 13% larger
 for symbol legibility. The source atlas remains untouched.
+
+## Rebuild from a clean checkout
+
+In masters/v6 run `python test.py texlua` with Python 3.11+ and Lua 5.3
+or compatible texlua. The synthetic suite needs no gallery. For private replay
+run `python test.py texlua PATH_TO_CATALOG_JSON`. Build with
+`python package_local.py PATH_TO_CATALOG_JSON PATH_TO_PRIVATE_MASTERS_V6_SOLO_ZIP OUTPUT.zip`.
+Use a fresh output path outside the checkout. Only the five pinned gallery
+inputs are reused. The card visuals and mapping remain private. All live Lua,
+Notebook, XML, native Go components, counters, placements, zones and controls
+are generated from the sources here. Extract privately and use prepare_local.py
+as above. Never commit saves, manifests with local paths, caches or paintings.
+
+TTS 20.0.8 returned quantity 99 on a native bowl. A stone retrieved with
+takeObject and returned with putObject disappeared as a loose object. That
+does not establish persistent GUID inventory. Keep technical stores masked
+and move the returning stone short of the rim before transferring to storage.
+Only deposits use fast smooth motion. The badges count queued deposits
+until the next phase boundary and decrement after GUID confirmation.
+Case 450 uses seed 6357309, opening index 5 and hand index 2. Explicitly reset
+the replacement candidate to nil inside each loop on MoonSharp.
+
+**Local solo only.** Loading a snapshot with private face-up positions can show
+faces before Global runs. Solo now stores the bot hand and remaining wounds
+face down. Do not distribute snapshots or use two-player reload until native
+masking passes independent-client testing. During startup technical containers
+can also appear before Global hides them.

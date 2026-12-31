@@ -142,7 +142,7 @@ return function(M,A,C,io)
             return result
         end
         if complete() then verify(); return 'ready' end
-        return A.step(q,io.bags,io.colors,function() save(state); return true end,io.present)
+        return A.step(q,io.bags,io.colors,function() save(state); return true end,io.present,io.origin)
     end
     return H
 end
