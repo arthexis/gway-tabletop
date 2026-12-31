@@ -29,9 +29,11 @@ def assemble(raw, source, *, solo=False):
         if o['GUID']=='ab0000':
             o.update(Nickname='Reto',ColorDiffuse=dict(r=.5,g=.5,b=.5))
         if o['Name']=='3DText':
+            o['Text']['Text']=''
             o['Transform']['posZ']=10.1 if o['Transform']['posZ']>0 else -10.1
         if o['Name']=='ScriptingTrigger':
-            o['Transform'].update(scaleX=10,scaleZ=3)
+            sign=-1 if o['Transform']['posZ']<0 else 1
+            o['Transform'].update(posX=9.15*sign,posZ=7.92*sign,scaleX=1.7,scaleZ=7.1)
         if o['GUID'] in ('ab0001','ab0002'):
             seat = int(o['GUID'][-1])
             color='white' if seat==1 else 'black'

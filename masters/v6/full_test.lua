@@ -98,7 +98,7 @@ Global={setVectorLines=function(t)
     end
     local previous=drawn
     drawn=0
-    for _,line in ipairs(t) do if line.thickness==0.38 then drawn=drawn+1 end end
+    for _,line in ipairs(t) do if #line.points==2 then drawn=drawn+1 end end
     if previous>0 and drawn==0 then cleared=cleared+1 end
 end}
 local objects={}
@@ -112,6 +112,10 @@ local function item(g)
     o.setScale=function() end
     o.setPosition=function(v) o.p={x=v[1],y=v[2],z=v[3]} end
     o.setPositionSmooth=function(v,collide,fast)
+        if g:sub(1,2)=='f0' then
+            assert(not o.is_face_down and #o.hidden==0 and not collide)
+            return o.setPosition(v)
+        end
         local q=onSave().state.queue
         local op=q.ops[q.next]
         if confirmWhite then
@@ -240,7 +244,9 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             local o=card(zone[j])
             assert(o.interactable and #o.hidden==11 and not o.is_face_down)
             local count=data.phase=='opening' and 1 or p.slots
-            local x=legacy and (j-1)*1.5 or (j-(count+1)/2)*1.72*math.min(1,6/count)
+            local sign=i==1 and -1 or 1
+            local x=legacy and (j-1)*1.5 or sign*9.15
+            local lane=sign*(legacy and 8 or 5.57+(j-1)*2.35*math.min(1,3/count))
             if not legacy and turn==1 then
                 assert(not o.button)
                 local rival=i==1 and 'Red' or 'White'
@@ -257,16 +263,16 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
                 local before=o.p
                 drop(o,color,9,0)
                 assert(not o.is_face_down and o.p.x==before.x and o.p.z==before.z)
-                drop(o,color,x,8*sign)
+                drop(o,color,x,lane)
                 assert(o.is_face_down and not o.button)
                 drop(o,color,9,0)
-                assert(o.is_face_down and o.p.x==x and o.p.z==8*sign)
+                assert(o.is_face_down and o.p.x==x and o.p.z==lane)
                 onObjectHover(color,o)
                 assert(not panel['inspect'..color])
                 drop(o,color,0,12*sign)
                 assert(not o.is_face_down)
             end
-            drop(o,color,x,i==1 and -8 or 8)
+            drop(o,color,x,lane)
             assert(o.is_face_down)
         end
         press(i,color)
@@ -287,17 +293,17 @@ for turn=1,edge and 2 or fixture and #fixture.commits/2 or 60 do
             local used={}
             for j=1,math.min(#hand,counts[1]) do
                 local o=card(hand[j])
-                drop(o,'White',(j-(counts[1]+1)/2)*1.72*math.min(1,6/counts[1]),-8)
+                drop(o,'White',-9.15,-5.57-(j-1)*2.35*math.min(1,3/counts[1]))
                 settle()
-                assert(o.is_face_down and not used[o.p.x])
-                used[o.p.x]=true
+                assert(o.is_face_down and not used[o.p.z])
+                used[o.p.z]=true
             end
             raw=onSave()
             reload()
             assert(frames[1]==counts[1] and frames[2]==counts[2])
             for j=1,math.min(#hand,counts[1]) do
                 local o=card(hand[j])
-                assert(o.is_face_down and used[o.p.x])
+                assert(o.is_face_down and used[o.p.z])
                 drop(o,'White',0,-12)
                 settle()
             end

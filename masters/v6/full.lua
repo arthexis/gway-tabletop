@@ -11,10 +11,14 @@ local function seat(color)
 end
 local function side(i) return i==1 and -1 or 1 end
 local function point(i,n,count)
-    local row=math.floor((n-1)/12)
-    local width=math.min(12,(count or 1)-12*row)
-    local x=((n-1)%12-(width-1)/2)*0.79
-    return {x,1.16,side(i)*(4.12+row*0.76)}
+    local width=count or 1
+    local scale=math.min(1,13/width)
+    return {(n-(width+1)/2)*0.79*scale,1.16,side(i)*4.02},scale
+end
+local function boardPose(i,n,count)
+    local scale=math.min(1,8/count)
+    local spacing=(2.08-0.04*math.min(4,math.max(0,count-4)))*scale
+    return {(n-(count+1)/2)*spacing,1.4,5.57*side(i)},0.71*scale,false,0
 end
 local H,saved,busy,paused
 local function capacity(i)
@@ -22,9 +26,9 @@ local function capacity(i)
     if saved.game.winner then return 0 end
     return saved.game.players[i].slots
 end
-local function plaza(n,index)
-    local scale=math.min(1,6/n)
-    return (index-(n+1)/2)*1.72*scale,scale
+local function plaza(i,n,index)
+    local scale=math.min(1,3/n)
+    return side(i)*9.15,scale,side(i)*(5.57+(index-1)*2.35*scale)
 end
 local function lines(def,hits)
     local out={}
@@ -32,27 +36,27 @@ local function lines(def,hits)
         local z=side(i)
         local count=capacity(i)
         for slot=1,count do
-            local x,s=plaza(count,slot)
+            local x,s,lane=plaza(i,count,slot)
             local frame={}
             for _,v in ipairs({{-1,-1},{1,-1},{1,1},{-1,1},{-1,-1}}) do
-                table.insert(frame,{x+v[1]*0.78*s,1.1,(8+v[2]*1.1*s)*z})
+                table.insert(frame,{x+v[1]*0.78*s,1.1,lane+v[2]*1.1*s})
             end
             table.insert(out,{points=frame,color={0.92,0.77,0.43},thickness=0.06*s})
         end
         local d=def[i]
         for n=1,d.n do
-            local p=point(i,n,d.n)
+            local p,size=point(i,n,d.n)
             local ring={}
             for k=0,24 do
                 local a=k*math.pi/12
-                table.insert(ring,{p[1]+0.31*math.cos(a),p[2],p[3]+0.31*math.sin(a)})
+                table.insert(ring,{p[1]+0.31*size*math.cos(a),p[2],p[3]+0.31*size*math.sin(a)})
             end
             local rgb=n>d.n-d.temporary and {1,0.68,0.16} or {0.42,0.84,1}
-            table.insert(out,{points=ring,color=rgb,thickness=0.055})
+            table.insert(out,{points=ring,color=rgb,thickness=0.055*size})
             if n<=hits[i] then
                 local chip=i==1 and {0.03,0.03,0.03} or {1,1,1}
                 table.insert(out,{points={{p[1]-0.05,p[2]+0.04,p[3]},
-                    {p[1]+0.05,p[2]+0.04,p[3]}},color=chip,thickness=0.38})
+                    {p[1]+0.05,p[2]+0.04,p[3]}},color=chip,thickness=0.38*size})
             end
         end
     end
@@ -61,7 +65,7 @@ end
 
 local objects,ids,staged={},{},{}
 local hidden={'White','Brown','Red','Orange','Yellow','Green','Teal','Blue','Purple','Pink','Grey','Black'}
-local io={tableId=(solo and 'Masters-V6/solo-2/' or 'Masters-V6/plazas-2/')..C.pin,bags={},colors={}}
+local io={tableId=(solo and 'Masters-V6/solo-go-3/' or 'Masters-V6/plazas-go-3/')..C.pin,bags={},colors={}}
 local function label(i,text)
     local o=getObjectFromGUID('ae000'..i)
     if o and o.TextTool then o.TextTool.setValue(text) end
@@ -144,8 +148,8 @@ local function layout(k,v)
     local z,n=v.zone,v.index-1
     local i=tonumber(z:sub(-1))
     if staged[k] and i==staged[k].seat and z==hand(i) then
-        local x,s=plaza(capacity(i),assert(staged[k].slot))
-        return {x,1.4,8*side(i)},0.64*s,true,i
+        local x,s,lane=plaza(i,capacity(i),assert(staged[k].slot))
+        return {x,1.4,lane},0.64*s,true,i
     end
     if i and z==hand(i) then
         local player=saved.game.players[i]
@@ -154,10 +158,10 @@ local function layout(k,v)
         return {(n-(count-1)/2)*1.46*scale,1.4,12*side(i)},0.59*scale,solo and i==2 or false,i
     end
     if i and z=='reserve'..i then
-        return {(6.3+(n%4)*1.04)*-side(i),1.4,(6.8+math.floor(n/4)*1.52)*side(i)},0.4,solo and i==2 or false,i
+        return {(6.3+(n%4)*1.04)*-side(i),1.4,(7.55+math.floor(n/4)*1.52)*side(i)},0.4,solo and i==2 or false,i
     end
     if i and z=='board'..i then
-        return {((n%5)-2)*1.65+9*side(i),1.4,(5+2.25*math.floor(n/5))*side(i)},0.61,false,0
+        return boardPose(i,n+1,#saved.game.players[i].board)
     end
     if z=='archive' then
         return {-14.5+(n%4)*0.56,1.4,-11+0.78*math.floor(n/4)},0.19,false,0
@@ -174,8 +178,15 @@ local function move(k,v)
     o.tooltip=false
     o.setDescription('')
     o.setScale({scale,scale,scale})
-    o.setPosition(pos)
-    o.setRotation({0,visibility==2 and 0 or 180,down and 180 or 0})
+    local publicBoard=v.zone=='board1' or v.zone=='board2'
+    local yaw=(visibility==2 or v.zone=='board2') and 0 or 180
+    o.setRotation({0,yaw,down and 180 or 0})
+    if publicBoard then
+        o.setInvisibleTo({})
+        o.setPositionSmooth(pos,false,false)
+    else
+        o.setPosition(pos)
+    end
 end
 local function match(k,v)
     local o=objects[k]
@@ -282,7 +293,7 @@ function io.present(obj,op,finish)
     local p
     if op.kind=='extract' then
         local d=saved.queue.defense[op.challenge][op.target]
-        p=op.circle==0 and {5,1.55,4.12*side(op.target)} or point(op.target,op.circle,d.n)
+        p=op.circle==0 and {5.55,1.55,4.02*side(op.target)} or point(op.target,op.circle,d.n)
         p[2]=1.55
     else
         local dst=op.kind=='deposit' and io.bags.central.getPosition() or bowlPosition(op.seat)
@@ -316,9 +327,8 @@ local function refresh()
         for _,k in ipairs(p.board) do n=n+C[k].resistance end
         d[i]={n=math.max(0,n),temporary=math.max(0,p.delta)}
         local title=saved.game.winner and (saved.game.winner==i and 'Victoria' or 'Fin')
-            or p.ready and 'Listo' or saved.game.phase=='opening' and 'Elige una de nueve'
-            or 'Invocación · turno '..saved.game.turn..' · máximo '..p.slots
-        label(i,title..' · reserva '..#p.reserve..' · R '..d[i].n)
+            or saved.game.phase=='opening' and not p.ready and 'Elige una de nueve' or ''
+        label(i,title)
     end
     lines(d,{0,0})
 end
@@ -426,9 +436,9 @@ local function submit(button,color)
         if solo then
             for index,k in ipairs(second) do
                 local o=objects[k]
-                local x,s=plaza(secondSlots,index)
+                local x,s,lane=plaza(2,secondSlots,index)
                 o.setScale({0.64*s,0.64*s,0.64*s})
-                o.setPosition({x,1.4,8})
+                o.setPosition({x,1.4,lane})
                 o.setRotation({0,0,0})
                 o.setInvisibleTo({})
             end
@@ -465,9 +475,9 @@ function onObjectDrop(color,obj)
     local accepted=false
     local count=capacity(i)
     for slot=1,count do
-        local x,s=plaza(count,slot)
+        local x,s,lane=plaza(i,count,slot)
         if removing then break end
-        if (math.abs(p.x-x)<=0.86*s and math.abs(p.z-side(i)*8)<=1.2*s) then
+        if (math.abs(p.x-x)<=0.86*s and math.abs(p.z-lane)<=1.16*s) then
             local free=true
             for other,v in pairs(staged) do
                 if other~=k and v.seat==i and v.slot==slot then free=false end
@@ -525,7 +535,7 @@ function onLoad(raw)
         if not solo or i==1 then io.bags.central.createButton({click_function='confirm'..colors[i],function_owner=Global,
             label='Iniciar Reto',position={0,0.6,2.95*side(i)},rotation={0,i==1 and 180 or 0,0},
             width=2650,height=460,font_size=245}) end
-        label(i,solo and i==2 and 'Computadora · Negras' or 'Invocación · Iniciar Reto')
+        label(i,'')
     end
     lines({{n=0},{n=0}},{0,0})
     H=buildHost(M,A,C,io)

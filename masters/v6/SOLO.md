@@ -71,8 +71,7 @@ row, hand and locked remaining wounds. The computer has no UI or human
 candidate list. The hover inspector uses the seat's own XML panel above
 default chat, only while the face and logical zone agree. Do not share saves
 or claim secrecy against host access. Inspect ordinary clients independently,
-including seat loss, changed chat size and reload. Board cards are 13% larger
-for symbol legibility. The source atlas remains untouched.
+including seat loss, changed chat size and reload. Both board rows are centered at scale 0.71 through eight Masters and shrink together within each longer row. The shield strip sits between the central button and the row. The source atlas remains untouched.
 
 ## Rebuild from a clean checkout
 
