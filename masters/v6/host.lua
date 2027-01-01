@@ -77,6 +77,14 @@ return function(M,A,C,io)
         assert(snapshot.game.pin==C.pin and snapshot.game.version==6)
         M.check(snapshot.game)
         local q=snapshot.queue
+        if q.issue then
+            local op=q.ops[q.next]
+            assert(op and op.kind=='deposit' and op.key==q.issue.key and not q.pending
+                and not snapshot.cards and q.issue.guid and io.colors[q.issue.guid]==op.seat
+                and q.inventory[q.issue.guid]==op.from,'unconfirmed stone issuance')
+            verifyFlight(snapshot)
+            q.issue=nil
+        end
         if q.pending or q.next<=#q.ops then
             if not snapshot.cards then verifyFlight(snapshot)
             else
@@ -142,7 +150,39 @@ return function(M,A,C,io)
             return result
         end
         if complete() then verify(); return 'ready' end
-        return A.step(q,io.bags,io.colors,function() save(state); return true end,io.present)
+        if q.issue then
+            local op=q.ops[q.next]
+            local guid=q.issue.guid
+            if not guid then return 'issuing' end
+            for _,row in ipairs(io.bags[op.from].getObjects()) do
+                if row.guid==guid then
+                    verifyFlight(state)
+                    q.issue=nil
+                    save(state)
+                    return 'stocked'
+                end
+            end
+            return 'issuing'
+        end
+        local result=A.step(q,io.bags,io.colors,function() save(state); return true end,io.present,io.origin)
+        local op=q.ops[q.next]
+        if result~='missing' or not io.issue or op.kind~='deposit' then return result end
+        -- Never refill to hide a loss or an out-of-place token.
+        verifyFlight(state)
+        assert(#io.bags[op.from].getObjects()==0)
+        local issue={key=op.key}
+        q.issue=issue
+        save(state)
+        io.issue(op,function(guid)
+            if state.queue~=q or q.issue~=issue or issue.guid then return false end
+            assert(not io.colors[guid] and not q.inventory[guid])
+            issue.guid=guid
+            io.colors[guid]=op.seat
+            q.inventory[guid]=op.from
+            save(state)
+            return true
+        end)
+        return 'issuing'
     end
     return H
 end

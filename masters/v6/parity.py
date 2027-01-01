@@ -85,13 +85,16 @@ if __name__=='__main__':
         raise RuntimeError('Assertions required')
     with zipfile.ZipFile(io.BytesIO(checked(filename, ZIP_PIN))) as z:
         assert hashlib.sha256(z.read('tetrada-v6/Tetrada-V6-lab.csv')).hexdigest()==CSV_PIN
-        cards=compile_rules(z.read('tetrada-v6/Tetrada-V6-lab.json'))
+        catalog=z.read('tetrada-v6/Tetrada-V6-lab.json')
+        cards=compile_rules(catalog)
         raw=checked(tracefile,TRACE_PIN)
         assert raw==z.read('tetrada-v6/Tetrada-V6-Paridad-cierre.jsonl.gz')
     with zipfile.ZipFile(io.BytesIO(checked(package,PACKAGE_PIN))) as p:
         scene=json.loads(p.read('Full.json'))
+        from full import assemble
+        rebuilt=assemble(catalog,json.loads(p.read('Galeria.json')))
     script=scene['LuaScript']
-    assert Path('engine.lua').read_text() in script
+    assert Path('engine.lua').read_text(encoding='utf8').strip() in rebuilt['LuaScript']
     embedded,ids,labels=[json.loads(m) for m in re.findall(
         r'JSON.decode\(\[===\[(.*?)\]===\]\)',script)]
     assert embedded==cards and len(ids)==len(labels)==108
@@ -105,8 +108,11 @@ if __name__=='__main__':
         glob=Path(folder)/'global.lua'
         # Test-only access to local tables. The packaged chunk is untouched.
         glob.write_text(script+'\nreturn M,C\n',encoding='utf8')
+        current=Path(folder)/'current.lua'
+        current.write_text(rebuilt['LuaScript']+'\nreturn M,C\n',encoding='utf8')
         for r in refs:
             print(r['example'],flush=True)
             path.write_text('return '+','.join(map(lua,[cards,fixture(r),ids,labels])),encoding='utf8')
             subprocess.run([binary,'parity.lua',str(path)],check=True)
             subprocess.run([binary,'full_test.lua',str(glob),str(path)],check=True)
+            subprocess.run([binary,'full_test.lua',str(current),str(path)],check=True)

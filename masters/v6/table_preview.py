@@ -20,12 +20,12 @@ def build(raw, source):
     out = prepare(source, rules)
     deck = source['ObjectStates'][0]
     objects = []
-    out.update(SaveName='Masters V6 - Ensayo de invocación', Table='Table_Rectangle',
+    out.update(SaveName='Masters V6 - Ensayo de invocación', Table='Table_Hexagon',
                ObjectStates=objects)
     config = dict(cards={}, slots={}, central='ab0000')
     objects.append(item('Bag', 'ab0000', 0, 0, 'Bolsa · elige una carta'))
     for i, sign in [(1, -1), (2, 1)]:
-        color = 'Blanco' if i == 1 else 'Negro · asiento Rojo'
+        color = 'Blanco' if i == 1 else 'Rojo'
         zone = item('ScriptingTrigger', f'ad000{i}', 0, 8*sign, 'Invocación', 4, 2)
         objects.append(zone)
         label = item('3DText', f'ae000{i}', 0, 10.8*sign, '', 0.6, 1.15)
@@ -34,8 +34,7 @@ def build(raw, source):
         objects.append(label)
         config[f'bowl{i}'] = f'ab000{i}'
         config[f'tray{i}'] = f'ac000{i}'
-        shade = 0.95 if i == 1 else 0.08
-        rgb = dict(r=shade, g=shade, b=shade)
+        rgb = dict(r=.95, g=.95, b=.95) if i == 1 else dict(r=.88, g=.12, b=.10)
         bowl = item('Bag', f'ab000{i}', sign*8, sign*2, color)
         bowl.update(ColorDiffuse=rgb, ContainedObjects=[])
         for n in range(24):

@@ -8,7 +8,7 @@ import sys
 def prepare(folder, mode, destination):
     manifest=json.loads((folder/'SHA256.json').read_bytes())
     files={'Mesa-1.jpg','Mesa-2.jpg','Dorso.png'}
-    template={'mesa':'Full.json','galeria':'Galeria.json'}[mode]
+    template={'solo':'Solo.json','mesa':'Full.json','galeria':'Galeria.json'}[mode]
     for name in sorted(files | {template}):
         if hashlib.sha256((folder/name).read_bytes()).hexdigest()!=manifest[name]:
             raise ValueError('Checksum mismatch: '+name)
@@ -31,5 +31,5 @@ def prepare(folder, mode, destination):
 
 if __name__=='__main__':
     if len(sys.argv)!=3:
-        raise SystemExit('py -3 prepare_local.py mesa|galeria PATH_TO_NEW_SAVE.json')
+        raise SystemExit('py -3 prepare_local.py solo|mesa|galeria PATH_TO_NEW_SAVE.json')
     print(prepare(Path(__file__).resolve().parent,sys.argv[1],Path(sys.argv[2])))

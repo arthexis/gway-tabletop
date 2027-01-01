@@ -215,7 +215,7 @@ local function resolve(s,C,trace)
         table.sort(t,function(a,b) return a.id<b.id end)
         for _,v in ipairs(t) do
             if not s.winner and count(P[v.owner].board,v.id)>0 then
-                local x
+                local x=nil -- Reset on every iteration in TTS/MoonSharp.
                 for _,option in ipairs(matching('target_replace',{
                     actor=v.owner,source=i,card=v.id,random=random})) do
                     if not used[option.k] then x=option; break end
@@ -286,7 +286,7 @@ local function resolve(s,C,trace)
         local event=table.concat({s.revision,s.turn,s.challenge,#trace+1},'/')
         local used,n={},1
         while true do
-            local x
+            local x=nil -- Reset on every iteration in TTS/MoonSharp.
             for _,option in ipairs(matching('wound_replace',{actor=i,n=n,attacker=j})) do
                 local key=option.k..':'..option.clause
                 if not used[key] then
