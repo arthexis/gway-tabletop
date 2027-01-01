@@ -85,6 +85,18 @@ class Update(unittest.TestCase):
                         self.live[0]["ui"] = "<Button/>"
                 if self.mode in ("terminal", "omitted", "empty", "bad-ui", "late-ui"):
                     self.live[0]["script"] = self.live[0]["script"].removesuffix("\n")
+                if str(self.mode).startswith("notice"):
+                    if self.mode != "notice-wrong-file":
+                        self.path.write_text(json.dumps(dict(self.table, LuaScript="new")), encoding="utf8")
+                    self.callback(dict(messageID=6))
+                    if self.mode == "notice-twice":
+                        self.callback(dict(messageID=6))
+                        continue
+                    if self.mode == "notice-error":
+                        self.callback(dict(messageID=3, error="private diagnostic"))
+                        continue
+                    if self.mode == "notice-bad-script":
+                        self.live[0]["script"] = "unexpected"
                 if self.mode == "lua":
                     self.callback(dict(messageID=3, error="private diagnostic"))
                     continue
@@ -140,6 +152,24 @@ class Update(unittest.TestCase):
         self.assertEqual(sum(p["messageID"] == 1 for p in self.calls), sends)
         self.assertTrue(all(p["messageID"] in (0, 1) for p in self.calls))
         self.assertNotIn("Verified Global SHA-256", self.events)
+
+    def test_reload_save_notification_is_not_an_ack(self):
+        self.mode = "notice"
+        self.cli("--apply")
+        self.assertEqual([p["messageID"] for p in self.calls], [0, 0, 0, 1, 0])
+        self.assertIn("Verified Global SHA-256", self.events)
+
+    def test_reload_notice_wrong_file(self):
+        self.rejects("notice-wrong-file", 1)
+
+    def test_reload_notice_twice(self):
+        self.rejects("notice-twice", 1)
+
+    def test_reload_notice_bad_script(self):
+        self.rejects("notice-bad-script", 1)
+
+    def test_reload_notice_error(self):
+        self.rejects("notice-error", 1)
 
     def test_default_is_read_only(self):
         self.cli()
