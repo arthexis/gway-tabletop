@@ -1,0 +1,90 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Masters · Estudio privado</title>
+<style>body{background:#10141d;color:#fff4dc;font:16px system-ui;margin:3vw}h1{font:italic 36px Georgia}button,select{font:inherit;color:inherit;background:#202531;border:1px solid #697083;padding:8px}button:focus-visible,button:hover{outline:3px solid #a4d997}main{display:flex;flex-wrap:wrap;gap:4vw;margin-top:2em}#cards{display:grid;grid-template-columns:repeat(2,110px);gap:12px;align-content:start}button svg{width:90px;height:130px}#halo{width:min(92vw,760px)}svg{display:block}p{max-width:52em;line-height:1.5}</style>
+<h1>Masters of the Art</h1><p>Estudio local con datos sintéticos. Pasa el cursor sobre una pintura o usa Tab. Pulsa Espacio para inspeccionar y suelta para cerrar. Escape cancela.</p>
+<label>Observador <select id="seat"><option>White</option><option>Blue</option><option>Grey</option></select></label>
+<label>Ubicación <select id="place"><option value="table">Mesa visible</option><option value="down">Reverso</option><option value="hand">Mano de White</option><option value="deck">Mazo</option></select></label>
+<main><div id="cards"></div><div id="halo" aria-live="polite"></div></main>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="0" height="0" viewBox="0 0 1440 1220">
+<defs>
+<style>text{font-family:Arial,sans-serif;fill:#fff4dc}.fine{font-size:13px;letter-spacing:2px;font-weight:bold}.name{font:italic 34px Georgia,serif}.big{font: bold 46px Georgia,serif}.line{fill:none;stroke:currentColor;stroke-width:2}</style>
+<linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#283353"/><stop offset=".53" stop-color="#e2876a"/><stop offset="1" stop-color="#ffe4aa"/></linearGradient>
+<linearGradient id="sea" x2=".3" y2="1"><stop stop-color="#497d84"/><stop offset="1" stop-color="#112235"/></linearGradient>
+<g id="art">
+<path d="M0 0H224V320H0Z" fill="url(#sky)"/><circle cx="146" cy="107" r="38" fill="#ffe6af"/>
+<path d="M0 105L38 120 69 149 111 162 156 153 201 121 224 112V198H0" fill="#8f5361"/>
+<path d="M0 137L40 144 97 174 157 163 224 134V191H0" fill="#523c54"/>
+<path d="M0 180H224V320H0Z" fill="url(#sea)"/>
+<path d="M128 183l12 -1" stroke="#ffd8a2" stroke-opacity="0.8" stroke-width="1.4"/>
+<path d="M139 185l16 -1" stroke="#ffd8a2" stroke-opacity="0.785" stroke-width="1.4"/>
+<path d="M144 187l20 -1" stroke="#ffd8a2" stroke-opacity="0.77" stroke-width="1.4"/>
+<path d="M142 189l24 -1" stroke="#ffd8a2" stroke-opacity="0.755" stroke-width="1.4"/>
+<path d="M132 191l28 -1" stroke="#ffd8a2" stroke-opacity="0.74" stroke-width="1.4"/>
+<path d="M120 193l32 -1" stroke="#ffd8a2" stroke-opacity="0.7250000000000001" stroke-width="1.4"/>
+<path d="M112 195l36 -1" stroke="#ffd8a2" stroke-opacity="0.7100000000000001" stroke-width="1.4"/>
+<path d="M111 197l40 -1" stroke="#ffd8a2" stroke-opacity="0.6950000000000001" stroke-width="1.4"/>
+<path d="M119 199l12 -1" stroke="#ffd8a2" stroke-opacity="0.68" stroke-width="1.4"/>
+<path d="M130 201l16 -1" stroke="#ffd8a2" stroke-opacity="0.665" stroke-width="1.4"/>
+<path d="M141 203l20 -1" stroke="#ffd8a2" stroke-opacity="0.65" stroke-width="1.4"/>
+<path d="M144 205l24 -1" stroke="#ffd8a2" stroke-opacity="0.635" stroke-width="1.4"/>
+<path d="M140 207l28 -1" stroke="#ffd8a2" stroke-opacity="0.6200000000000001" stroke-width="1.4"/>
+<path d="M129 209l32 -1" stroke="#ffd8a2" stroke-opacity="0.605" stroke-width="1.4"/>
+<path d="M118 211l36 -1" stroke="#ffd8a2" stroke-opacity="0.5900000000000001" stroke-width="1.4"/>
+<path d="M111 213l40 -1" stroke="#ffd8a2" stroke-opacity="0.5750000000000001" stroke-width="1.4"/>
+<path d="M112 215l12 -1" stroke="#ffd8a2" stroke-opacity="0.56" stroke-width="1.4"/>
+<path d="M121 217l16 -1" stroke="#ffd8a2" stroke-opacity="0.545" stroke-width="1.4"/>
+<path d="M133 219l20 -1" stroke="#ffd8a2" stroke-opacity="0.53" stroke-width="1.4"/>
+<path d="M142 221l24 -1" stroke="#ffd8a2" stroke-opacity="0.5150000000000001" stroke-width="1.4"/>
+<path d="M144 223l28 -1" stroke="#ffd8a2" stroke-opacity="0.5" stroke-width="1.4"/>
+<path d="M138 225l32 -1" stroke="#ffd8a2" stroke-opacity="0.48500000000000004" stroke-width="1.4"/>
+<path d="M126 227l36 -1" stroke="#ffd8a2" stroke-opacity="0.4700000000000001" stroke-width="1.4"/>
+<path d="M116 229l40 -1" stroke="#ffd8a2" stroke-opacity="0.45500000000000007" stroke-width="1.4"/>
+<path d="M111 231l12 -1" stroke="#ffd8a2" stroke-opacity="0.44000000000000006" stroke-width="1.4"/>
+<path d="M114 233l16 -1" stroke="#ffd8a2" stroke-opacity="0.42500000000000004" stroke-width="1.4"/>
+<path d="M124 235l20 -1" stroke="#ffd8a2" stroke-opacity="0.41000000000000003" stroke-width="1.4"/>
+<path d="M136 237l24 -1" stroke="#ffd8a2" stroke-opacity="0.3950000000000001" stroke-width="1.4"/>
+<path d="M143 239l28 -1" stroke="#ffd8a2" stroke-opacity="0.38000000000000006" stroke-width="1.4"/>
+<path d="M143 241l32 -1" stroke="#ffd8a2" stroke-opacity="0.36500000000000005" stroke-width="1.4"/>
+<path d="M135 243l36 -1" stroke="#ffd8a2" stroke-opacity="0.3500000000000001" stroke-width="1.4"/>
+<path d="M124 245l40 -1" stroke="#ffd8a2" stroke-opacity="0.3350000000000001" stroke-width="1.4"/>
+<path d="M114 247l12 -1" stroke="#ffd8a2" stroke-opacity="0.32000000000000006" stroke-width="1.4"/>
+<path d="M111 249l16 -1" stroke="#ffd8a2" stroke-opacity="0.30500000000000005" stroke-width="1.4"/>
+<path d="M116 251l20 -1" stroke="#ffd8a2" stroke-opacity="0.29000000000000004" stroke-width="1.4"/>
+<path d="M127 253l24 -1" stroke="#ffd8a2" stroke-opacity="0.275" stroke-width="1.4"/>
+<path d="M138 255l28 -1" stroke="#ffd8a2" stroke-opacity="0.26" stroke-width="1.4"/>
+<path d="M144 257l32 -1" stroke="#ffd8a2" stroke-opacity="0.2450000000000001" stroke-width="1.4"/>
+<path d="M142 259l36 -1" stroke="#ffd8a2" stroke-opacity="0.2300000000000001" stroke-width="1.4"/>
+<path d="M133 261l40 -1" stroke="#ffd8a2" stroke-opacity="0.21500000000000008" stroke-width="1.4"/>
+<path d="M121 263l12 -1" stroke="#ffd8a2" stroke-opacity="0.20000000000000007" stroke-width="1.4"/>
+<path d="M112 265l16 -1" stroke="#ffd8a2" stroke-opacity="0.18500000000000005" stroke-width="1.4"/>
+<path d="M111 267l20 -1" stroke="#ffd8a2" stroke-opacity="0.17000000000000004" stroke-width="1.4"/>
+<path d="M118 269l24 -1" stroke="#ffd8a2" stroke-opacity="0.15500000000000003" stroke-width="1.4"/>
+<path d="M130 271l28 -1" stroke="#ffd8a2" stroke-opacity="0.14000000000000012" stroke-width="1.4"/>
+<path d="M140 273l32 -1" stroke="#ffd8a2" stroke-opacity="0.1250000000000001" stroke-width="1.4"/>
+<path d="M0 230L38 224 57 249 90 253 131 298 224 261V320H0" fill="#172237"/>
+<path d="M34 255Q47 168 38 120L29 97 41 106 49 76 52 112 67 98 55 134 49 247Z" fill="#192537"/>
+<path d="M0 50Q12 21 47 40Q63 20 82 48L103 63 77 74 53 71 37 94 0 79Z M0 94L21 90 45 108 71 85 95 97 69 121 42 123 0 112Z" fill="#213743"/>
+<path d="M0 55L31 36 49 42 64 35 91 54 56 45 33 52Z M17 222L58 231 88 253 52 240Z" fill="#ba7857"/>
+</g></defs></svg>
+<script>
+const seat=document.querySelector('#seat'),place=document.querySelector('#place'),cards=document.querySelector('#cards'),halo=document.querySelector('#halo')
+const views=["<g transform=\"translate(0 0)\" color=\"#a4d997\">\n<rect width=\"684\" height=\"542\" rx=\"5\" fill=\"#202531\"/>\n<path fill=\"currentColor\" d=\"M0 0H211L186 33H0Z\"/><text x=\"16\" y=\"22\" class=\"fine\" style=\"fill:#161b21\">01 / PRIMAVERA</text>\n<text x=\"660\" y=\"25\" class=\"fine\" text-anchor=\"end\">BROTE   /   ARI2</text>\n<text x=\"342\" y=\"60\" class=\"fine\" text-anchor=\"middle\" style=\"fill:currentColor\">TALLER DE PRUEBA</text>\n<text x=\"342\" y=\"96\" class=\"name\" text-anchor=\"middle\">Luz de la tarde</text>\n<g opacity=\".8\"><path d=\"M76 374Q40 207 223 118M114 270Q66 238 92 192Q130 219 114 270M147 190Q134 145 184 129Q188 168 147 190M479 403Q602 401 638 265\" class=\"line\"/><path d=\"M486 385Q500 331 575 337Q545 384 486 385M110 362Q116 314 199 300Q178 351 110 362\" fill=\"currentColor\"/></g>\n<rect x=\"222\" y=\"110\" width=\"240\" height=\"336\" class=\"line\"/>\n<use xlink:href=\"#art\" x=\"230\" y=\"118\"/>\n<g transform=\"translate(111 225)\"><g fill=\"#141822\" stroke=\"currentColor\" stroke-width=\"4\"><circle r=\"54\"/></g><text class=\"fine\" text-anchor=\"middle\" y=\"-12\">PODER</text><text class=\"big\" text-anchor=\"middle\" y=\"33\">1</text></g>\n<path d=\"M487 203L674 188 657 270 481 284Z\" fill=\"#111722\"/><text x=\"506\" y=\"222\" class=\"fine\" style=\"fill:currentColor\">HABILIDAD</text><text x=\"506\" y=\"250\" font-size=\"17\">Sin asignar</text>\n<text x=\"111\" y=\"420\" class=\"fine\" text-anchor=\"middle\">ARIES</text>\n<path d=\"M22 473L660 455\" class=\"line\"/><text class=\"fine\" x=\"30\" y=\"505\" style=\"fill:currentColor\">EFECTO   /   2</text><text x=\"220\" y=\"505\" font-size=\"17\">Presupuesto de prueba · Sin condición asignada</text>\n</g>","<g transform=\"translate(0 0)\" color=\"#ffae62\">\n<rect width=\"684\" height=\"542\" rx=\"5\" fill=\"#202531\"/>\n<path fill=\"currentColor\" d=\"M0 0H211L186 33H0Z\"/><text x=\"16\" y=\"22\" class=\"fine\" style=\"fill:#161b21\">02 / VERANO</text>\n<text x=\"660\" y=\"25\" class=\"fine\" text-anchor=\"end\">RESGUARDO   /   CAN2</text>\n<text x=\"342\" y=\"60\" class=\"fine\" text-anchor=\"middle\" style=\"fill:currentColor\">TALLER DE PRUEBA</text>\n<text x=\"342\" y=\"96\" class=\"name\" text-anchor=\"middle\">Luz de la tarde</text>\n<g opacity=\".8\"><path d=\"M19 145L192 125 164 168 197 190 36 226Z M510 388L660 285 648 346 503 419Z\" fill=\"currentColor\"/><path d=\"M61.5 337Q220 272 208 151\" class=\"line\"/><path d=\"M51.6 359Q242 276.4 208 151\" class=\"line\"/><path d=\"M41.7 381Q264 280.8 208 151\" class=\"line\"/><path d=\"M495 151L646 139 611 180 501 190Z\" fill=\"currentColor\"/></g>\n<rect x=\"222\" y=\"110\" width=\"240\" height=\"336\" class=\"line\"/>\n<use xlink:href=\"#art\" x=\"230\" y=\"118\"/>\n<g transform=\"translate(111 225)\"><g fill=\"#141822\" stroke=\"currentColor\" stroke-width=\"4\"><path d=\"M-57 -58L57 -58 52 11Q47 48 0 66Q-47 48 -52 11Z\"/></g><text class=\"fine\" text-anchor=\"middle\" y=\"-12\">PODER</text><text class=\"big\" text-anchor=\"middle\" y=\"33\">0</text></g>\n<path d=\"M487 203L674 188 657 270 481 284Z\" fill=\"#111722\"/><text x=\"506\" y=\"222\" class=\"fine\" style=\"fill:currentColor\">HABILIDAD</text><text x=\"506\" y=\"250\" font-size=\"17\">Sin asignar</text>\n<text x=\"111\" y=\"420\" class=\"fine\" text-anchor=\"middle\">CÁNCER</text>\n<path d=\"M22 473L660 455\" class=\"line\"/><text class=\"fine\" x=\"30\" y=\"505\" style=\"fill:currentColor\">EFECTO   /   3</text><text x=\"220\" y=\"505\" font-size=\"17\">Presupuesto de prueba · Sin condición asignada</text>\n</g>","<g transform=\"translate(0 0)\" color=\"#e19bb1\">\n<rect width=\"684\" height=\"542\" rx=\"5\" fill=\"#202531\"/>\n<path fill=\"currentColor\" d=\"M0 0H211L186 33H0Z\"/><text x=\"16\" y=\"22\" class=\"fine\" style=\"fill:#161b21\">03 / OTOÑO</text>\n<text x=\"660\" y=\"25\" class=\"fine\" text-anchor=\"end\">BALANZA   /   LIB2</text>\n<text x=\"342\" y=\"60\" class=\"fine\" text-anchor=\"middle\" style=\"fill:currentColor\">TALLER DE PRUEBA</text>\n<text x=\"342\" y=\"96\" class=\"name\" text-anchor=\"middle\">Luz de la tarde</text>\n<g opacity=\".8\"><path d=\"M45 128H213M510 128H654M111 128L41 292H181Z M593 128L518 292H668Z M41 292Q111 379 181 292M518 292Q593 379 668 292\" class=\"line\"/><path d=\"M45 292H177Q111 364 45 292M522 292H664Q593 364 522 292\" fill=\"currentColor\"/></g>\n<rect x=\"222\" y=\"110\" width=\"240\" height=\"336\" class=\"line\"/>\n<use xlink:href=\"#art\" x=\"230\" y=\"118\"/>\n<g transform=\"translate(111 225)\"><g fill=\"#141822\" stroke=\"currentColor\" stroke-width=\"4\"><path d=\"M0 -65L66 0 0 65 -66 0Z\"/></g><text class=\"fine\" text-anchor=\"middle\" y=\"-12\">PODER</text><text class=\"big\" text-anchor=\"middle\" y=\"33\">3</text></g>\n<path d=\"M487 203L674 188 657 270 481 284Z\" fill=\"#111722\"/><text x=\"506\" y=\"222\" class=\"fine\" style=\"fill:currentColor\">HABILIDAD</text><text x=\"506\" y=\"250\" font-size=\"17\">Sin asignar</text>\n<text x=\"111\" y=\"420\" class=\"fine\" text-anchor=\"middle\">LIBRA</text>\n<path d=\"M22 473L660 455\" class=\"line\"/><text class=\"fine\" x=\"30\" y=\"505\" style=\"fill:currentColor\">EFECTO   /   0</text><text x=\"220\" y=\"505\" font-size=\"17\">Presupuesto de prueba · Sin condición asignada</text>\n</g>","<g transform=\"translate(0 0)\" color=\"#93d9ee\">\n<rect width=\"684\" height=\"542\" rx=\"5\" fill=\"#202531\"/>\n<path fill=\"currentColor\" d=\"M0 0H211L186 33H0Z\"/><text x=\"16\" y=\"22\" class=\"fine\" style=\"fill:#161b21\">04 / INVIERNO</text>\n<text x=\"660\" y=\"25\" class=\"fine\" text-anchor=\"end\">CUMBRE   /   CAP2</text>\n<text x=\"342\" y=\"60\" class=\"fine\" text-anchor=\"middle\" style=\"fill:currentColor\">TALLER DE PRUEBA</text>\n<text x=\"342\" y=\"96\" class=\"name\" text-anchor=\"middle\">Luz de la tarde</text>\n<g opacity=\".8\"><path d=\"M18 382L72 311 99 329 148 255 218 349M501 192L562 115 601 150 674 95M51 161L98 104 189 167M509 421L603 320 679 383\" class=\"line\"/><path d=\"M23 385L148 255 97 352 189 335 149 385Z M526 192L562 115 601 150 646 122 589 185Z\" fill=\"currentColor\"/></g>\n<rect x=\"222\" y=\"110\" width=\"240\" height=\"336\" class=\"line\"/>\n<use xlink:href=\"#art\" x=\"230\" y=\"118\"/>\n<g transform=\"translate(111 225)\"><g fill=\"#141822\" stroke=\"currentColor\" stroke-width=\"4\"><path d=\"M-30 -55H30L59 0 30 55H-30L-59 0Z\"/></g><text class=\"fine\" text-anchor=\"middle\" y=\"-12\">PODER</text><text class=\"big\" text-anchor=\"middle\" y=\"33\">2</text></g>\n<path d=\"M487 203L674 188 657 270 481 284Z\" fill=\"#111722\"/><text x=\"506\" y=\"222\" class=\"fine\" style=\"fill:currentColor\">HABILIDAD</text><text x=\"506\" y=\"250\" font-size=\"17\">Sin asignar</text>\n<text x=\"111\" y=\"420\" class=\"fine\" text-anchor=\"middle\">CAPRICORNIO</text>\n<path d=\"M22 473L660 455\" class=\"line\"/><text class=\"fine\" x=\"30\" y=\"505\" style=\"fill:currentColor\">EFECTO   /   1</text><text x=\"220\" y=\"505\" font-size=\"17\">Presupuesto de prueba · Sin condición asignada</text>\n</g>"]
+function allowed(){return ['White','Blue'].includes(seat.value)&&(place.value==='table'||(place.value==='hand'&&seat.value==='White'))}
+function clear(){halo.replaceChildren()}
+function show(i){clear();if(allowed())halo.innerHTML='<svg width="100%" viewBox="0 0 684 542">'+views[i]+'</svg>'}
+function refresh(){
+ clear();cards.replaceChildren()
+ for(let i=0;i<4;i++){
+  const b=document.createElement('button')
+  b.setAttribute('aria-label','Pieza '+(i+1))
+  b.innerHTML='<svg viewBox="0 0 224 320">'+(allowed()?'<use href="#art"/>':'<path fill="#393f50" d="M0 0H224V320H0Z"/>')+'</svg>'
+  b.onpointerenter=()=>show(i);b.onpointerleave=b.onblur=clear
+  b.onkeydown=e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)show(i)}}
+  b.onkeyup=e=>{if(e.code==='Space')clear()}
+  cards.append(b)
+ }
+}
+seat.onchange=place.onchange=refresh
+window.onblur=clear;document.onvisibilitychange=clear
+document.onkeydown=e=>{if(e.key==='Escape')clear()}
+refresh()
+</script></html>

@@ -83,3 +83,5 @@ assert(#s.bag==1)
 while s.phase~="finished" do s.bag={} resolve(s) end
 assert(#s.White.wounds==9 and s.winner=="Blue" and not apply(s,"White","end"))
 print("Custom game and replay passed")
+
+dofile("tests/masters_focus.lua")
