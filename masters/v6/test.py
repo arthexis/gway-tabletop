@@ -1,0 +1,100 @@
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+def lua(v):
+    if isinstance(v, dict):
+        return '{'+','.join('['+lua(k)+']='+lua(x) for k,x in v.items())+'}'
+    if isinstance(v, list):
+        return '{'+','.join(map(lua,v))+'}'
+    return json.dumps(v, ensure_ascii=False)
+
+def run(cards):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'data.lua'
+        path.write_text('return '+lua(cards), encoding='utf8')
+        for suite in ('test.lua', 'integration.lua'):
+            subprocess.run([sys.argv[1], suite, str(path)], check=True)
+
+if __name__ == '__main__':
+    cards = [dict(power=3, resistance=2, symbols=['Daga','Copa'], effects=[]) for _ in range(108)]
+    if len(sys.argv)>2:
+        from compile import compile_rules
+        cards = compile_rules(Path(sys.argv[2]).read_bytes())
+    run(cards)
+
+    import scene
+    from unittest.mock import patch
+    ids = list(range(108))
+    source = {"ObjectStates": [{"DeckIDs": ids, "ContainedObjects": [
+        {"CardID": i} for i in ids]}]}
+    if len(sys.argv)>2:
+        script = scene.loader(Path(sys.argv[2]).read_bytes())
+    else:
+        import hashlib
+        with patch.object(scene, "compile_rules", return_value=[]), patch.object(
+                scene, "PIN", hashlib.sha256(b'[]').hexdigest()):
+            script = scene.loader(b'')
+    assert "LuaScript" not in source
+    staged = scene.prepare(source, script)
+    assert staged["ObjectStates"] == source["ObjectStates"]
+    for title in ("PREPARACIÓN", "TURNO", "BOLSA", "RESISTENCIA", "RETO", "HERIDAS",
+                  "ARCHIVO", "REEMPLAZOS", "FIN DE PARTIDA", "CONTROLES"):
+        assert title in script
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'scene.lua'
+        path.write_text(script + """
+local tabs={{title='private',color='Red'}}
+Notes={getNotebookTabs=function() return tabs end,
+       addNotebookTab=function(t) table.insert(tabs,t) end}
+onLoad()
+onLoad()
+assert(#tabs==2 and tabs[2].color=='Grey' and tabs[1].color=='Red')
+tabs[2].body='edited'
+onLoad()
+assert(#tabs==3 and tabs[2].body=='edited' and tabs[3].body==body)
+onLoad()
+assert(#tabs==3)
+""", encoding="utf8")
+        subprocess.run([sys.argv[1], str(path)], check=True)
+
+    import table_preview
+    if len(sys.argv)>2:
+        visual = table_preview.build(Path(sys.argv[2]).read_bytes(), source)
+    else:
+        with patch.object(scene, "compile_rules", return_value=[]), patch.object(
+                scene, "PIN", hashlib.sha256(b'[]').hexdigest()), patch.object(
+                table_preview, "compile_rules", return_value=cards):
+            visual = table_preview.build(b'', source)
+    objects = visual["ObjectStates"]
+    assert len({o["GUID"] for o in objects})==len(objects)
+    assert sum(o["Name"]=="ScriptingTrigger" for o in objects)==2
+    assert sum(o["Name"]=="Bag" for o in objects)==5
+    assert "Notes.addNotebookTab" in visual["LuaScript"]
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)/'visual.lua'
+        path.write_text(visual["LuaScript"], encoding="utf8")
+        subprocess.run([sys.argv[1], 'visual_test.lua', str(path)], check=True)
+
+    import full
+    if len(sys.argv)>2:
+        game=full.assemble(Path(sys.argv[2]).read_bytes(), source)
+    else:
+        for i,c in enumerate(cards):
+            c.update(id=str(i+1),name='Lab',effect_text='',symbols=[],resistance=0)
+        with patch.object(scene, 'compile_rules',return_value=[]), patch.object(
+                scene,'PIN',hashlib.sha256(b'[]').hexdigest()), patch.object(
+                table_preview,'compile_rules',return_value=cards), patch.object(
+                full.json,'loads',return_value={'cards':cards}):
+            game=full.assemble(b'',source)
+    assert sum(o['Name']=='Card' for o in game['ObjectStates'])==108
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/'global.lua'
+        path.write_text(game['LuaScript'], encoding='utf8')
+        data=Path(folder)/'cards.lua'
+        data.write_text('return '+lua(cards), encoding='utf8')
+        subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data)],check=True)
+        for edge in ('empty','last'):
+            subprocess.run([sys.argv[1],'full_test.lua',str(path),str(data),edge],check=True)
